@@ -458,8 +458,206 @@ body {
   animation: kaibyaku-ring 1.35s cubic-bezier(0.17, 0.67, 0.35, 1) forwards;
 }
 
+/* ---- 開闢ムービー (prestige cut-in slideshow) ----
+   One duration (--km-dur, set inline by KaibyakuMovie) drives the whole
+   ~10s cut; each keyframe set encodes its element's slice of the
+   timeline: slide 1 silhouette + heartbeat (0-27.5%), slide 2 glowing
+   dough and flour stardust (24.5-53%), slide 3 the tear and noodle
+   galaxy (50-78.5%), slide 4 dawn, orbs and the title slam
+   (75.5-100%). Slides crossfade while slowly zooming; the prestige
+   reset lands under the tear flash at 52%. */
+
+@keyframes km-overlay {
+  0% { opacity: 0; }
+  3%, 95.5% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.km-overlay { animation: km-overlay var(--km-dur, 10s) ease both; }
+
+@keyframes km-bar-top {
+  0% { transform: translateY(-100%); }
+  5%, 95.5% { transform: translateY(0); }
+  100% { transform: translateY(-100%); }
+}
+.km-bar-top { animation: km-bar-top var(--km-dur, 10s) cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes km-bar-bottom {
+  0% { transform: translateY(100%); }
+  5%, 95.5% { transform: translateY(0); }
+  100% { transform: translateY(100%); }
+}
+.km-bar-bottom { animation: km-bar-bottom var(--km-dur, 10s) cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Slides: crossfade + slow zoom (alternating direction per cut) */
+@keyframes km-slide1 {
+  0% { opacity: 0; transform: scale(1.09); }
+  4% { opacity: 1; }
+  24.5% { opacity: 1; transform: scale(1.025); }
+  27.5%, 100% { opacity: 0; transform: scale(1.01); }
+}
+.km-slide1 { animation: km-slide1 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
+
+@keyframes km-slide2 {
+  0%, 24.5% { opacity: 0; transform: scale(1.11); }
+  27.5% { opacity: 1; }
+  50% { opacity: 1; transform: scale(1.03); }
+  53%, 100% { opacity: 0; transform: scale(1.015); }
+}
+.km-slide2 { animation: km-slide2 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
+
+@keyframes km-slide3 {
+  0%, 50% { opacity: 0; transform: scale(1.15) rotate(-1.1deg); }
+  53% { opacity: 1; transform: scale(1.05) rotate(0deg); }
+  75.5% { opacity: 1; transform: scale(1.012); }
+  78.5%, 100% { opacity: 0; transform: scale(1); }
+}
+.km-slide3 { animation: km-slide3 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
+
+@keyframes km-slide4 {
+  0%, 75.5% { opacity: 0; transform: scale(1.1); }
+  79% { opacity: 1; transform: scale(1.025); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.km-slide4 { animation: km-slide4 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
+
+/* Telops */
+@keyframes km-cap1 {
+  0%, 6% { opacity: 0; transform: translateY(12px); }
+  9%, 22% { opacity: 1; transform: translateY(0); }
+  25.5%, 100% { opacity: 0; transform: translateY(-8px); }
+}
+.km-cap1 { animation: km-cap1 var(--km-dur, 10s) ease both; }
+
+@keyframes km-cap2 {
+  0%, 29.5% { opacity: 0; transform: translateY(12px); }
+  32.5%, 47.5% { opacity: 1; transform: translateY(0); }
+  51%, 100% { opacity: 0; transform: translateY(-8px); }
+}
+.km-cap2 { animation: km-cap2 var(--km-dur, 10s) ease both; }
+
+@keyframes km-cap3 {
+  0%, 55.5% { opacity: 0; transform: translateY(12px) scale(0.96); }
+  58.5%, 73% { opacity: 1; transform: translateY(0) scale(1); }
+  76.5%, 100% { opacity: 0; transform: translateY(-8px); }
+}
+.km-cap3 { animation: km-cap3 var(--km-dur, 10s) ease both; }
+
+/* In-illustration motion (SVG groups) */
+@keyframes km-heart {
+  0%, 100% { transform: scale(1); }
+  12% { transform: scale(1.04); }
+  24% { transform: scale(1); }
+  36% { transform: scale(1.026); }
+  50% { transform: scale(1); }
+}
+.km-heart {
+  transform-origin: 400px 472px;
+  animation: km-heart 1.05s ease-in-out 3;
+}
+
+@keyframes km-knead {
+  0%, 100% { transform: scale(1.03, 0.96); }
+  50% { transform: scale(0.97, 1.04); }
+}
+.km-knead {
+  transform-origin: 400px 560px;
+  animation: km-knead 0.72s ease-in-out infinite;
+}
+
+@keyframes km-drift {
+  from { transform: translateY(16px) rotate(-1.2deg); }
+  to { transform: translateY(-22px) rotate(1.2deg); }
+}
+.km-drift {
+  transform-origin: 400px 470px;
+  animation: km-drift 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes km-galaxy-rot {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.km-galaxy-rot {
+  transform-origin: 400px 462px;
+  animation: km-galaxy-rot 26s linear infinite;
+  will-change: transform;
+}
+
+@keyframes km-bob {
+  from { transform: translateY(7px); }
+  to { transform: translateY(-9px); }
+}
+.km-bob { animation: km-bob 1.7s ease-in-out infinite alternate; }
+
+@keyframes km-tw {
+  from { opacity: 0.22; }
+  to { opacity: 1; }
+}
+.km-tw { animation: km-tw 1.5s ease-in-out infinite alternate; }
+
+/* White-out at the tear; the galaxy emerges as it clears */
+@keyframes km-flash {
+  0%, 50.5% { opacity: 0; }
+  52% { opacity: 1; }
+  59%, 100% { opacity: 0; }
+}
+.km-flash {
+  background: radial-gradient(circle at 50% 46%, #ffffff 0%, #fff3d6 36%, rgba(255, 194, 221, 0.9) 62%, rgba(179, 136, 255, 0.65) 84%, transparent 100%);
+  animation: km-flash var(--km-dur, 10s) ease both;
+}
+
+@keyframes km-rays {
+  0%, 79% { opacity: 0; transform: translate(-50%, -50%) rotate(0deg) scale(0.5); }
+  81.5% { opacity: 0.85; transform: translate(-50%, -50%) rotate(7deg) scale(0.92); }
+  92% { opacity: 0.5; transform: translate(-50%, -50%) rotate(20deg) scale(1.12); }
+  97%, 100% { opacity: 0; transform: translate(-50%, -50%) rotate(26deg) scale(1.2); }
+}
+.km-rays {
+  background: repeating-conic-gradient(from 0deg,
+    rgba(255, 213, 77, 0.5) 0deg 6deg, transparent 6deg 15deg);
+  -webkit-mask-image: radial-gradient(circle, black 0%, transparent 66%);
+  mask-image: radial-gradient(circle, black 0%, transparent 66%);
+  animation: km-rays var(--km-dur, 10s) ease both;
+  will-change: transform, opacity;
+}
+
+/* Title slam: oversized, overshoots, settles */
+@keyframes km-title {
+  0%, 79% { opacity: 0; transform: scale(3.1) rotate(-4deg); }
+  80.8% { opacity: 1; transform: scale(0.93) rotate(1deg); }
+  82% { opacity: 1; transform: scale(1.045) rotate(-0.4deg); }
+  83%, 95.5% { opacity: 1; transform: scale(1) rotate(0deg); }
+  98.5%, 100% { opacity: 0; transform: scale(1.06) rotate(0deg); }
+}
+.km-title {
+  filter: drop-shadow(0 6px 26px rgba(255, 160, 220, 0.55)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
+  animation: km-title var(--km-dur, 10s) cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes km-sub {
+  0%, 83% { opacity: 0; transform: translateY(16px); }
+  86%, 95.5% { opacity: 1; transform: translateY(0); }
+  98.5%, 100% { opacity: 0; transform: translateY(-6px); }
+}
+.km-sub { animation: km-sub var(--km-dur, 10s) ease both; }
+
+@keyframes km-progress {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+.km-progress { animation: km-progress var(--km-dur, 10s) linear both; }
+
+@keyframes km-skip {
+  0%, 5% { opacity: 0; }
+  8%, 93% { opacity: 1; }
+  97.5%, 100% { opacity: 0; }
+}
+.km-skip { animation: km-skip var(--km-dur, 10s) ease both; }
+
 @media (prefers-reduced-motion: reduce) {
   .kaibyaku-flash, .kaibyaku-ring { animation-duration: 0.01s; }
+  .km-heart, .km-knead, .km-drift, .km-galaxy-rot, .km-bob, .km-tw { animation: none; }
   .galaxy-swirl, .scale-drift, .shooting-star { animation: none; }
   .boost-danger { animation: none; }
   .heat-rumble, .speed-lines, .rainbow-vignette, .dough-glow, .combo-shake, .noren-sway { animation: none; }

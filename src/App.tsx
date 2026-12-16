@@ -3,6 +3,16 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { DoughStage, type DoughStageHandle } from "./DoughStage";
 import {
+  KaibyakuMovie,
+  KAIBYAKU_APPLY_MS,
+  KAIBYAKU_APPLY_REDUCED_MS,
+  KAIBYAKU_MOVIE_MS,
+  KAIBYAKU_MOVIE_REDUCED_MS,
+  KAIBYAKU_TITLE_MS,
+  type KaibyakuMovieProps,
+} from "./KaibyakuMovie";
+import { startKaibyakuBgm, type KaibyakuBgm } from "./kaibyakuBgm";
+import {
 ACHIEVEMENTS,
 AUTO_UPGRADES,
 KNEAD_PER_BALL,
@@ -230,6 +240,8 @@ export function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmPrestige, setConfirmPrestige] = useState(false);
   const [kaibyakuKey, setKaibyakuKey] = useState(0);
+  // 開闢ムービー cut-in: display props while it plays, null when idle.
+  const [movie, setMovie] = useState<Omit<KaibyakuMovieProps, "onSkip"> | null>(null);
   const [muted, setMuted] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [saveError, setSaveError] = useState(false);
@@ -256,6 +268,16 @@ export function App() {
   const noiseBufferRef = useRef<AudioBuffer | null>(null);
   const doughAreaRef = useRef<HTMLDivElement | null>(null);
   const doughRef = useRef<DoughStageHandle | null>(null);
+  // Movie bookkeeping: the precomputed post-prestige state (null for a
+  // preview), whether the flash-moment reset already landed, and the
+  // timers driving apply/finish so a skip can cancel them.
+  const movieActiveRef = useRef(false);
+  const movieNextRef = useRef<GameState | null>(null);
+  const movieGainRef = useRef(0);
+  const moviePreviewRef = useRef(false);
+  const movieAppliedRef = useRef(false);
+  const movieTimersRef = useRef<number[]>([]);
+  const movieBgmRef = useRef<KaibyakuBgm | null>(null);
   const lastSquishRef = useRef(0);
 
   const saveMutation = useMutation({
@@ -417,6 +439,25 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game]);
+
+  // --- 開闢ムービー: Esc skips; timers die with the component ---------------
+  useEffect(() => {
+    if (!movie) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") finishKaibyakuMovie();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movie]);
+
+  useEffect(
+    () => () => {
+      movieTimersRef.current.forEach((t) => window.clearTimeout(t));
+      movieBgmRef.current?.stop();
+    },
+    [],
+  );
 
   function addPopup(x: number, y: number, text: string, kind: Popup["kind"], rot = 0, scale = 1) {
     const id = idRef.current++;
@@ -910,10 +951,14 @@ export function App() {
 
   /** 饂飩開闢: unmake this run, gain 開闢玉, knead the world anew.
    *  Lifetime records, achievements, titles, best combo and blessings
-   *  survive; money, equipment, click level and menus return to zero. */
-  function doPrestige() {
+   *  survive; money, equipment, click level and menus return to zero.
+   *  Confirming starts the 開闢ムービー cut-in; the reset itself lands
+   *  under the movie's white flash, and the celebration effects fire as
+   *  the letterbox retracts onto the new world. Skipping applies both
+   *  immediately. */
+  function startPrestige() {
     const current = gameRef.current;
-    if (!current) return;
+    if (!current || movieActiveRef.current) return;
     const gain = prestigeGain(current.runEarned ?? 0);
     if (gain < 1) return;
     const next: GameState = {
@@ -934,9 +979,102 @@ export function App() {
       // 前世の蓄え: start the new world with funds
       money: hasBlessing(current, "memory_funds") ? 1_000_000 : 0,
     };
+    setConfirmPrestige(false);
+    playKaibyakuMovie({
+      gain,
+      count: next.prestigeCount,
+      multiplier: prestigeMultiplier(next),
+      title: prestigeTitle(next.prestigeCount),
+      preview: false,
+      next,
+    });
+  }
+
+  /** Watch the cut-in without unmaking anything (開闢 tab preview). */
+  function previewPrestigeMovie() {
+    const current = gameRef.current;
+    if (!current || movieActiveRef.current) return;
+    const gain = Math.max(prestigeGain(current.runEarned ?? 0), 1);
+    playKaibyakuMovie({
+      gain,
+      count: (current.prestigeCount ?? 0) + 1,
+      multiplier: 1 + ((current.totalOrbs ?? 0) + gain) * 0.05,
+      title: prestigeTitle((current.prestigeCount ?? 0) + 1),
+      preview: true,
+      next: null,
+    });
+  }
+
+  function playKaibyakuMovie(args: {
+    gain: number;
+    count: number;
+    multiplier: number;
+    title: string | null;
+    preview: boolean;
+    next: GameState | null;
+  }) {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    movieActiveRef.current = true;
+    movieNextRef.current = args.next;
+    movieGainRef.current = args.gain;
+    moviePreviewRef.current = args.preview;
+    movieAppliedRef.current = false;
+    setMovie({
+      gain: args.gain,
+      count: args.count,
+      multiplier: args.multiplier,
+      title: args.title,
+      preview: args.preview,
+      reduced,
+    });
+    const timers = [
+      window.setTimeout(
+        applyPrestige,
+        reduced ? KAIBYAKU_APPLY_REDUCED_MS : KAIBYAKU_APPLY_MS,
+      ),
+      window.setTimeout(
+        finishKaibyakuMovie,
+        reduced ? KAIBYAKU_MOVIE_REDUCED_MS : KAIBYAKU_MOVIE_MS,
+      ),
+    ];
+    if (!reduced) {
+      // SF synth BGM (kaibyakuBgm.ts): drone + heartbeat, glowing pad
+      // and echo arpeggio, riser into the tear, title boom. Skipping
+      // stops it in finishKaibyakuMovie. Mute setting wins.
+      if (!muted) {
+        try {
+          audioRef.current ??= new AudioContext();
+          const ctx = audioRef.current;
+          if (ctx.state === "suspended") void ctx.resume();
+          movieBgmRef.current = startKaibyakuBgm(ctx);
+        } catch {
+          movieBgmRef.current = null; // BGM is decorative
+        }
+      }
+      const cue = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
+      cue(300, () => vibrate(25));
+      cue(1350, () => vibrate(25));
+      cue(KAIBYAKU_TITLE_MS, () => vibrate([70, 40, 150]));
+    }
+    movieTimersRef.current = timers;
+  }
+
+  /** The flash moment: the old world is unmade (real prestige only). */
+  function applyPrestige() {
+    if (movieAppliedRef.current) return;
+    movieAppliedRef.current = true;
+    if (!movieBgmRef.current) {
+      // No BGM (muted / reduced motion / skipped): slam by hand.
+      // Sub thump + chord + flour burst.
+      playTone(58, 1.1, "sine", 0.38, 0.45);
+      [523, 659, 784, 1047].forEach((freq) => playTone(freq, 1.2, "triangle", 0.085, 1));
+      playPoof(40, 0.22);
+    }
+    vibrate([80, 40, 170]);
+    const next = movieNextRef.current;
+    if (!next) return; // preview: nothing to unmake
     setGame(next);
     saveMutateRef.current(next);
-    setConfirmPrestige(false);
     // The chain and fever belong to the old world.
     window.clearTimeout(comboTimeoutRef.current);
     comboRef.current = { count: 0, last: 0 };
@@ -945,6 +1083,29 @@ export function App() {
     setComboLeftMs(0);
     feverEndsAtRef.current = 0;
     setFeverEndsAt(0);
+  }
+
+  /** Letterbox retracts: celebrate over the new world. Also the skip path. */
+  function finishKaibyakuMovie() {
+    if (!movieActiveRef.current) return;
+    movieActiveRef.current = false;
+    movieTimersRef.current.forEach((t) => window.clearTimeout(t));
+    movieTimersRef.current = [];
+    const preview = moviePreviewRef.current;
+    const next = movieNextRef.current;
+    const gain = movieGainRef.current;
+    movieBgmRef.current?.stop();
+    movieBgmRef.current = null;
+    if (!movieAppliedRef.current) applyPrestige();
+    movieNextRef.current = null;
+    setMovie(null);
+    if (preview || !next) {
+      // Preview curtain call: sparkles over the (unchanged) shop.
+      setRaysKey((k) => k + 1);
+      sparkleRain(50, 150);
+      playGlissando();
+      return;
+    }
     // 創世の演出: white flash, expanding rings, sparkle deluge.
     setKaibyakuKey((k) => k + 1);
     setMilestone({ key: idRef.current++, text: "🌅饂飩開闢🌅" });
@@ -961,8 +1122,7 @@ export function App() {
       newTitle ? `称号「${newTitle}」— 新しい世界を捏ねよう` : "新しい世界を捏ねよう",
     );
     playGlissando();
-    playTone(65, 0.9, "sine", 0.32, 0.5);
-    playTone(523, 0.6, "triangle", 0.1, 2, 0.15);
+    playTone(1047, 0.5, "triangle", 0.08, 1, 0.1);
     vibrate([60, 60, 60, 60, 160]);
   }
 
@@ -1784,6 +1944,18 @@ export function App() {
                   残るもの：開闢玉・加護・実績・称号・累計記録・自己ベストコンボ。
                   消えるもの：売上金・設備・腕力Lv・メニュー解放。
                 </p>
+                <button
+                  type="button"
+                  onClick={previewPrestigeMovie}
+                  aria-label="開闢ムービーをプレビュー再生する（世界は消えません）"
+                  className="mt-3 w-full rounded-full border-2 border-[#b388ff] bg-black/25 py-2.5 font-black text-white shadow-[0_0_16px_rgba(179,136,255,0.45)] transition-transform active:scale-[0.98]"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(100deg, rgba(26,11,51,0.92), rgba(58,24,102,0.92) 55%, rgba(11,6,32,0.92))",
+                  }}
+                >
+                  🎬 開闢ムービーを見る
+                </button>
               </div>
 
               {/* Permanent blessings */}
@@ -1980,7 +2152,10 @@ export function App() {
                 <p className="mt-1 text-[var(--dim)]">開闢玉・加護<br />実績・称号・累計記録</p>
               </div>
             </div>
-            <div className="mt-5 flex gap-2">
+            <p className="mt-3 text-xs font-bold text-[var(--dim)]">
+              🎬 開闢ムービーがカットインします（タップでスキップ可）
+            </p>
+            <div className="mt-4 flex gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmPrestige(false)}
@@ -1990,7 +2165,7 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={doPrestige}
+                onClick={startPrestige}
                 className="flex-1 rounded-full bg-[var(--accent)] py-3 font-black text-[var(--on-accent)] shadow-lg"
               >
                 🌅 開闢する！
@@ -1999,6 +2174,9 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* 開闢ムービー cut-in */}
+      {movie && <KaibyakuMovie {...movie} onSkip={finishKaibyakuMovie} />}
 
       {/* Reset confirm modal */}
       {confirmReset && (
