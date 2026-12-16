@@ -1,0 +1,471 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f7efe2;
+  --surface: #fffaf0;
+  --surface-alt: #f1e3c8;
+  --text: #33261a;
+  --dim: #8a7358;
+  --border: #e0cda6;
+  --accent: #7a4a21;
+  --on-accent: #fff7e8;
+  --pink: #e85d75;
+  --green: #5a9e4b;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #241a12;
+    --surface: #32241a;
+    --surface-alt: #3f2d20;
+    --text: #f3e7d3;
+    --dim: #b39a7a;
+    --border: #52402c;
+    --accent: #d99a55;
+    --on-accent: #2a1c10;
+    --pink: #f07d92;
+    --green: #7fbf6a;
+  }
+}
+
+body {
+  font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI",
+    "Yu Gothic", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
+
+/* Floating +N / +¥ / 会心 popups: pop in oversized, drift up tilted */
+@keyframes float-up {
+  0% { opacity: 0; transform: translate(-50%, 6px) rotate(var(--rot, 0deg)) scale(0.5); }
+  18% { opacity: 1; transform: translate(-50%, -18px) rotate(var(--rot, 0deg)) scale(1.28); }
+  38% { transform: translate(-50%, -34px) rotate(var(--rot, 0deg)) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -104px) rotate(var(--rot, 0deg)) scale(0.96); }
+}
+.float-up {
+  animation: float-up 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Flour & sparkle particles bursting from the dough */
+@keyframes flour-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  70% { opacity: 0.9; }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 42px))
+      rotate(var(--rot, 0deg)) scale(0.35);
+  }
+}
+.flour-particle {
+  animation: flour-burst 0.78s cubic-bezier(0.17, 0.67, 0.35, 1) forwards;
+}
+
+/* Shockwave ring at the tap point */
+@keyframes impact-ring {
+  0% { opacity: 0.85; transform: translate(-50%, -50%) scale(0.12); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+}
+.impact-ring {
+  animation: impact-ring 0.55s cubic-bezier(0.17, 0.67, 0.35, 1) forwards;
+}
+
+/* Coins arc out of the served bowl and fall */
+@keyframes coin-burst {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotateY(0deg); }
+  15% { opacity: 1; }
+  55% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.1) rotateY(340deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx) * 1.25), calc(-50% + var(--dy) + 130px))
+      scale(0.85) rotateY(680deg);
+  }
+}
+.coin-burst {
+  animation: coin-burst 0.9s cubic-bezier(0.3, 0.6, 0.4, 1) forwards;
+}
+
+/* Golden flash across the stage on a crit */
+@keyframes crit-flash {
+  0% { opacity: 0.75; }
+  100% { opacity: 0; }
+}
+.crit-flash {
+  background: radial-gradient(circle at 50% 46%, rgba(255, 211, 77, 0.85), rgba(255, 183, 3, 0.25) 55%, transparent 78%);
+  animation: crit-flash 0.5s ease-out forwards;
+}
+
+/* Screen shake: small on a served bowl, big on a crit */
+@keyframes shake-sm {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(2px, -2px); }
+  55% { transform: translate(-2px, 1px); }
+  80% { transform: translate(1px, 1px); }
+}
+.shake-sm { animation: shake-sm 0.28s ease-out; }
+
+@keyframes shake-lg {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  15% { transform: translate(-6px, 3px) rotate(-0.6deg); }
+  35% { transform: translate(6px, -4px) rotate(0.6deg); }
+  55% { transform: translate(-5px, -2px) rotate(-0.4deg); }
+  75% { transform: translate(4px, 3px) rotate(0.3deg); }
+  90% { transform: translate(-2px, 1px); }
+}
+.shake-lg { animation: shake-lg 0.45s ease-out; }
+
+/* Money counter pops when a bowl sells */
+@keyframes money-pop {
+  0% { transform: scale(1.22); color: var(--green); }
+  100% { transform: scale(1); }
+}
+.money-pop {
+  animation: money-pop 0.38s cubic-bezier(0.34, 1.8, 0.64, 1);
+  transform-origin: left center;
+}
+
+/* Combo counter punches in on every tap */
+@keyframes combo-pop {
+  0% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+.combo-pop {
+  animation: combo-pop 0.16s ease-out;
+  transform-origin: top right;
+}
+
+/* Progress bar glows when the next ball is almost done */
+@keyframes progress-glow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.45); }
+}
+.progress-glow {
+  animation: progress-glow 0.55s ease-in-out infinite;
+  box-shadow: 0 0 12px rgba(232, 93, 117, 0.75);
+}
+
+/* Steam rising from the pot / bowl */
+@keyframes steam-rise {
+  0% { opacity: 0; transform: translateY(6px) scaleX(1); }
+  35% { opacity: 0.75; }
+  100% { opacity: 0; transform: translateY(-26px) scaleX(1.6); }
+}
+.steam {
+  animation: steam-rise 1.6s ease-out infinite;
+}
+
+/* A finished bowl pops in */
+@keyframes bowl-pop {
+  0% { transform: scale(0.4) translateY(14px); opacity: 0; }
+  55% { transform: scale(1.18) translateY(-4px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+.bowl-pop {
+  animation: bowl-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Toast slide-in */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-in {
+  animation: toast-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---- キラキラ増量 ---- */
+
+/* Ambient star dust twinkling across the whole stage */
+@keyframes twinkle {
+  0%, 100% { opacity: 0.12; transform: translate(-50%, -50%) rotate(0deg) scale(0.55); }
+  50% { opacity: 1; transform: translate(-50%, -50%) rotate(55deg) scale(1.25); }
+}
+.twinkle {
+  animation: twinkle 1.9s ease-in-out infinite;
+  text-shadow: 0 0 8px currentColor;
+}
+
+/* Rotating rainbow halo behind the dough */
+@keyframes halo-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.rainbow-halo {
+  background: conic-gradient(from 0deg,
+    rgba(255, 89, 100, 0.85), rgba(255, 183, 3, 0.85), rgba(255, 240, 120, 0.85),
+    rgba(120, 230, 140, 0.85), rgba(90, 200, 255, 0.85), rgba(170, 130, 255, 0.85),
+    rgba(255, 120, 200, 0.85), rgba(255, 89, 100, 0.85));
+  -webkit-mask-image: radial-gradient(circle, transparent 52%, black 68%, transparent 82%);
+  mask-image: radial-gradient(circle, transparent 52%, black 68%, transparent 82%);
+  filter: blur(4px) saturate(1.4);
+  will-change: transform;
+  animation: halo-spin 7s linear infinite;
+  transition: opacity 0.45s ease;
+}
+
+/* Sunburst rays behind a crit / fever */
+@keyframes rays-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg) scale(1); opacity: 0.85; }
+  to { transform: translate(-50%, -50%) rotate(38deg) scale(1.18); opacity: 0; }
+}
+.starburst-rays {
+  background: repeating-conic-gradient(from 0deg,
+    rgba(255, 213, 77, 0.55) 0deg 7deg, transparent 7deg 16deg);
+  -webkit-mask-image: radial-gradient(circle, black 0%, transparent 68%);
+  mask-image: radial-gradient(circle, black 0%, transparent 68%);
+  animation: rays-spin 0.85s ease-out forwards;
+}
+
+/* Sparkles raining down the whole stage */
+@keyframes sparkle-rain {
+  0% { opacity: 0; transform: translate(-50%, -30px) rotate(0deg) scale(0.6); }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--sway, 0px)), 460px) rotate(300deg) scale(1.15); }
+}
+.sparkle-rain {
+  animation: sparkle-rain 1.5s cubic-bezier(0.3, 0.4, 0.6, 1) forwards;
+  text-shadow: 0 0 9px currentColor;
+}
+
+/* Animated rainbow lettering */
+@keyframes rainbow-slide {
+  from { background-position: 0% 50%; }
+  to { background-position: 220% 50%; }
+}
+.rainbow-text {
+  background: linear-gradient(92deg,
+    #ff5964, #ffb703, #ffe93d, #6ee86e, #4cc9f0, #b388ff, #ff7ac8, #ff5964);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rainbow-slide 1.15s linear infinite;
+  filter: drop-shadow(1.5px 1.5px 0 rgba(255, 250, 240, 0.95));
+}
+
+/* Rainbow shimmer sweeping the progress bar */
+@keyframes shimmer-slide {
+  from { background-position: 0% 50%; }
+  to { background-position: 220% 50%; }
+}
+.rainbow-bar {
+  background: linear-gradient(92deg,
+    #ff7a90, #ffb703, #ffe93d, #6ee86e, #4cc9f0, #b388ff, #ff7ac8, #ff7a90);
+  background-size: 220% 100%;
+  animation: shimmer-slide 1.6s linear infinite;
+}
+
+/* Fever: the whole stage frame glows rainbow */
+@keyframes fever-glow {
+  0%, 100% { box-shadow: inset 0 0 0 4px rgba(255, 122, 200, 0.9), inset 0 0 26px rgba(255, 183, 3, 0.55), 0 0 16px rgba(255, 122, 200, 0.55); }
+  33% { box-shadow: inset 0 0 0 4px rgba(76, 201, 240, 0.9), inset 0 0 26px rgba(179, 136, 255, 0.55), 0 0 16px rgba(76, 201, 240, 0.55); }
+  66% { box-shadow: inset 0 0 0 4px rgba(255, 233, 61, 0.95), inset 0 0 26px rgba(110, 232, 110, 0.5), 0 0 16px rgba(255, 183, 3, 0.6); }
+}
+.fever-frame { animation: fever-glow 0.9s linear infinite; }
+
+/* Fever banner punching in at stage center */
+@keyframes fever-banner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(-7deg); }
+  22% { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(2.5deg); }
+  38% { transform: translate(-50%, -50%) scale(1) rotate(-1.5deg); }
+  80% { opacity: 1; transform: translate(-50%, -56%) scale(1.04) rotate(1deg); }
+  100% { opacity: 0; transform: translate(-50%, -72%) scale(1.08) rotate(0deg); }
+}
+.fever-banner { animation: fever-banner 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+/* ---- コンボ暴走 ---- */
+
+/* Continuous rumble once the chain gets hot; --rumble grows with combo */
+@keyframes heat-rumble {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  20% { transform: translate(calc(var(--rumble, 2px) * -1), calc(var(--rumble, 2px) * 0.6)) rotate(-0.25deg); }
+  40% { transform: translate(var(--rumble, 2px), calc(var(--rumble, 2px) * -0.7)) rotate(0.25deg); }
+  60% { transform: translate(calc(var(--rumble, 2px) * -0.7), calc(var(--rumble, 2px) * -0.5)) rotate(-0.18deg); }
+  80% { transform: translate(calc(var(--rumble, 2px) * 0.8), var(--rumble, 2px)) rotate(0.18deg); }
+}
+.heat-rumble { animation: heat-rumble 0.32s linear infinite; }
+
+/* Radiating speed lines spinning around the dough */
+@keyframes speed-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.speed-lines {
+  background: repeating-conic-gradient(from 0deg,
+    rgba(255, 255, 255, 0.75) 0deg 1.6deg, transparent 1.6deg 9deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 34%, black 58%, transparent 78%);
+  mask-image: radial-gradient(circle, transparent 34%, black 58%, transparent 78%);
+  will-change: transform;
+  animation: speed-spin 9s linear infinite;
+  transition: opacity 0.4s ease;
+}
+
+/* Rainbow vignette throbbing at the stage edges */
+@keyframes vignette-throb {
+  0%, 100% { opacity: var(--vig, 0.4); }
+  50% { opacity: calc(var(--vig, 0.4) * 0.55); }
+}
+.rainbow-vignette {
+  box-shadow:
+    inset 0 0 40px rgba(255, 89, 100, 0.75),
+    inset 0 0 84px rgba(179, 136, 255, 0.55);
+  animation: vignette-throb 0.85s ease-in-out infinite;
+}
+
+/* Dough aura cycling the spectrum */
+@keyframes dough-glow {
+  from { filter: drop-shadow(0 0 16px rgba(255, 122, 200, 0.95)); }
+  to { filter: drop-shadow(0 0 26px rgba(76, 201, 240, 0.95)); }
+}
+.dough-glow { animation: dough-glow 1.6s linear infinite; }
+
+/* Combo label vibrating with barely-contained energy */
+@keyframes combo-shake {
+  0%, 100% { transform: translate(0, 0) rotate(-1deg); }
+  25% { transform: translate(-1.5px, 1px) rotate(1.2deg); }
+  50% { transform: translate(1.5px, -1px) rotate(-1.4deg); }
+  75% { transform: translate(-1px, -1.5px) rotate(0.8deg); }
+}
+.combo-shake { animation: combo-shake 0.22s linear infinite; }
+
+/* Noren curtain swaying in the shockwaves */
+@keyframes noren-sway {
+  0%, 100% { transform: rotate(-0.7deg) translateY(0); }
+  50% { transform: rotate(0.7deg) translateY(1.5px); }
+}
+.noren-sway {
+  animation: noren-sway 0.5s ease-in-out infinite;
+  transform-origin: 50% 0%;
+}
+
+/* A crit shake still punches through the combo rumble */
+.shake-lg.heat-rumble { animation: shake-lg 0.45s ease-out; }
+
+/* Fever glow and combo rumble run together */
+.fever-frame.heat-rumble {
+  animation: fever-glow 0.9s linear infinite, heat-rumble 0.3s linear infinite;
+}
+.fever-frame.shake-lg.heat-rumble {
+  animation: fever-glow 0.9s linear infinite, shake-lg 0.45s ease-out;
+}
+
+/* Combo gauge about to die: blink + throb to demand another tap */
+@keyframes boost-danger {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.07); }
+}
+.boost-danger { animation: boost-danger 0.24s ease-in-out infinite; }
+
+/* ---- うどん大陸・星・宇宙 ---- */
+
+/* Galaxy swirl behind the dough once the universe is yours */
+@keyframes galaxy-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+.galaxy-swirl {
+  background: conic-gradient(from 0deg,
+    rgba(255, 122, 200, 0.75), rgba(76, 201, 240, 0.55), rgba(255, 243, 214, 0.85),
+    rgba(179, 136, 255, 0.7), rgba(255, 183, 3, 0.6), rgba(255, 122, 200, 0.75));
+  -webkit-mask-image: radial-gradient(circle, black 0%, rgba(0, 0, 0, 0.55) 42%, transparent 72%);
+  mask-image: radial-gradient(circle, black 0%, rgba(0, 0, 0, 0.55) 42%, transparent 72%);
+  filter: blur(10px) saturate(1.5);
+  will-change: transform;
+  opacity: 0.75;
+  animation: galaxy-spin 26s linear infinite;
+}
+
+/* Planets / satellites drifting gently */
+@keyframes scale-drift {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -9px; }
+}
+.scale-drift { animation: scale-drift 4.6s ease-in-out infinite; }
+
+/* Shooting star streaking across the universe stage */
+@keyframes shooting-star {
+  0%, 72% { opacity: 0; transform: translate(0, 0) rotate(-24deg); }
+  76% { opacity: 1; }
+  92%, 100% { opacity: 0; transform: translate(300px, 128px) rotate(-24deg); }
+}
+.shooting-star {
+  width: 92px;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95));
+  filter: drop-shadow(0 0 7px rgba(174, 233, 255, 0.95));
+  animation: shooting-star 5.2s ease-in infinite;
+}
+
+/* ---- 饂飩開闢 ---- */
+
+/* The old world whites out as the new one is kneaded into being */
+@keyframes kaibyaku-flash {
+  0% { opacity: 0; }
+  14% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.kaibyaku-flash {
+  background: radial-gradient(circle at 50% 46%, #ffffff 0%, #fff3d6 34%, rgba(255, 194, 221, 0.85) 58%, rgba(179, 136, 255, 0.55) 80%, transparent 100%);
+  animation: kaibyaku-flash 1.5s ease-out forwards;
+}
+
+/* Creation rings expanding from the dough */
+@keyframes kaibyaku-ring {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.08); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.25); }
+}
+.kaibyaku-ring {
+  box-shadow: 0 0 26px rgba(255, 255, 255, 0.9), inset 0 0 26px rgba(255, 211, 77, 0.7);
+  animation: kaibyaku-ring 1.35s cubic-bezier(0.17, 0.67, 0.35, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kaibyaku-flash, .kaibyaku-ring { animation-duration: 0.01s; }
+  .galaxy-swirl, .scale-drift, .shooting-star { animation: none; }
+  .boost-danger { animation: none; }
+  .heat-rumble, .speed-lines, .rainbow-vignette, .dough-glow, .combo-shake, .noren-sway { animation: none; }
+  .steam, .progress-glow { animation: none; }
+  .shake-sm, .shake-lg, .crit-flash { animation: none; }
+  .float-up, .flour-particle, .impact-ring, .coin-burst { animation-duration: 0.01s; }
+  .twinkle, .rainbow-halo, .rainbow-text, .rainbow-bar, .fever-frame { animation: none; }
+  .starburst-rays, .sparkle-rain, .fever-banner { animation-duration: 0.01s; }
+}
