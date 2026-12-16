@@ -459,88 +459,76 @@ body {
 }
 
 /* ---- 開闢ムービー (prestige cut-in slideshow) ----
-   One duration (--km-dur, set inline by KaibyakuMovie) drives the whole
-   ~10s cut; each keyframe set encodes its element's slice of the
-   timeline: slide 1 silhouette + heartbeat (0-27.5%), slide 2 glowing
-   dough and flour stardust (24.5-53%), slide 3 the tear and noodle
-   galaxy (50-78.5%), slide 4 dawn, orbs and the title slam
-   (75.5-100%). Slides crossfade while slowly zooming; the prestige
-   reset lands under the tear flash at 52%. */
+   30s, nine scenes. Each scene/telop carries its own start and
+   length via inline --km-at / --km-scene-dur vars (KaibyakuMovie.tsx
+   SCENE_TIMING); shared keyframes encode fade-in / hold / fade-out
+   as fractions of that scene. --km-dur is the whole movie (overlay,
+   letterbox, progress). Timeline: 0 粉と水 / 3.3 捏ねる手 /
+   6.6 目覚め / 9.9 粉の星屑 / 13.2 麺の川 / 16.5 うどん大陸 /
+   19.5 うどんの星 / 22.5 銀河 (tear flash 22.65, prestige applies
+   22.9) / 25.5 夜明け, title slam 25.9, end 30. */
 
 @keyframes km-overlay {
   0% { opacity: 0; }
-  3%, 95.5% { opacity: 1; }
+  2%, 96.5% { opacity: 1; }
   100% { opacity: 0; }
 }
-.km-overlay { animation: km-overlay var(--km-dur, 10s) ease both; }
+.km-overlay { animation: km-overlay var(--km-dur, 30s) ease both; }
 
 @keyframes km-bar-top {
   0% { transform: translateY(-100%); }
-  5%, 95.5% { transform: translateY(0); }
+  1.6%, 96.5% { transform: translateY(0); }
   100% { transform: translateY(-100%); }
 }
-.km-bar-top { animation: km-bar-top var(--km-dur, 10s) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.km-bar-top { animation: km-bar-top var(--km-dur, 30s) cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 @keyframes km-bar-bottom {
   0% { transform: translateY(100%); }
-  5%, 95.5% { transform: translateY(0); }
+  1.6%, 96.5% { transform: translateY(0); }
   100% { transform: translateY(100%); }
 }
-.km-bar-bottom { animation: km-bar-bottom var(--km-dur, 10s) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.km-bar-bottom { animation: km-bar-bottom var(--km-dur, 30s) cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-/* Slides: crossfade + slow zoom (alternating direction per cut) */
-@keyframes km-slide1 {
-  0% { opacity: 0; transform: scale(1.09); }
-  4% { opacity: 1; }
-  24.5% { opacity: 1; transform: scale(1.025); }
-  27.5%, 100% { opacity: 0; transform: scale(1.01); }
+/* Scenes: crossfade in over the previous scene (which stays opaque
+   beneath), slow zoom, then hide once fully covered. The scene
+   animation runs 0.5s past the scene length (set inline). */
+@keyframes km-scene {
+  0% { opacity: 0; transform: scale(var(--km-zoom, 1.09)) rotate(var(--km-rot, 0deg)); }
+  11% { opacity: 1; }
+  94% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; transform: scale(1.01) rotate(0deg); }
 }
-.km-slide1 { animation: km-slide1 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
-
-@keyframes km-slide2 {
-  0%, 24.5% { opacity: 0; transform: scale(1.11); }
-  27.5% { opacity: 1; }
-  50% { opacity: 1; transform: scale(1.03); }
-  53%, 100% { opacity: 0; transform: scale(1.015); }
+.km-scene {
+  opacity: 0;
+  animation: km-scene var(--km-scene-dur, 3.8s) ease both;
+  animation-delay: var(--km-at, 0s);
+  will-change: transform, opacity;
 }
-.km-slide2 { animation: km-slide2 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
 
-@keyframes km-slide3 {
-  0%, 50% { opacity: 0; transform: scale(1.15) rotate(-1.1deg); }
-  53% { opacity: 1; transform: scale(1.05) rotate(0deg); }
-  75.5% { opacity: 1; transform: scale(1.012); }
-  78.5%, 100% { opacity: 0; transform: scale(1); }
-}
-.km-slide3 { animation: km-slide3 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
-
-@keyframes km-slide4 {
-  0%, 75.5% { opacity: 0; transform: scale(1.1); }
-  79% { opacity: 1; transform: scale(1.025); }
+/* Final scene (dawn): fades in and holds to the end of the movie. */
+@keyframes km-scene-final {
+  0% { opacity: 0; transform: scale(1.1); }
+  10% { opacity: 1; }
   100% { opacity: 1; transform: scale(1); }
 }
-.km-slide4 { animation: km-slide4 var(--km-dur, 10s) ease both; will-change: transform, opacity; }
-
-/* Telops */
-@keyframes km-cap1 {
-  0%, 6% { opacity: 0; transform: translateY(12px); }
-  9%, 22% { opacity: 1; transform: translateY(0); }
-  25.5%, 100% { opacity: 0; transform: translateY(-8px); }
+.km-scene-final {
+  opacity: 0;
+  animation: km-scene-final var(--km-scene-dur, 4.5s) ease both;
+  animation-delay: var(--km-at, 25.5s);
+  will-change: transform, opacity;
 }
-.km-cap1 { animation: km-cap1 var(--km-dur, 10s) ease both; }
 
-@keyframes km-cap2 {
-  0%, 29.5% { opacity: 0; transform: translateY(12px); }
-  32.5%, 47.5% { opacity: 1; transform: translateY(0); }
-  51%, 100% { opacity: 0; transform: translateY(-8px); }
+/* Telops: rise in, hold, drift out before the next scene. */
+@keyframes km-telop {
+  0% { opacity: 0; transform: translateY(12px); }
+  14%, 85% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-8px); }
 }
-.km-cap2 { animation: km-cap2 var(--km-dur, 10s) ease both; }
-
-@keyframes km-cap3 {
-  0%, 55.5% { opacity: 0; transform: translateY(12px) scale(0.96); }
-  58.5%, 73% { opacity: 1; transform: translateY(0) scale(1); }
-  76.5%, 100% { opacity: 0; transform: translateY(-8px); }
+.km-telop {
+  opacity: 0;
+  animation: km-telop var(--km-scene-dur, 3.2s) ease both;
+  animation-delay: var(--km-at, 0s);
 }
-.km-cap3 { animation: km-cap3 var(--km-dur, 10s) ease both; }
 
 /* In-illustration motion (SVG groups) */
 @keyframes km-heart {
@@ -552,7 +540,7 @@ body {
 }
 .km-heart {
   transform-origin: 400px 472px;
-  animation: km-heart 1.05s ease-in-out 3;
+  animation: km-heart 1.1s ease-in-out 3;
 }
 
 @keyframes km-knead {
@@ -561,8 +549,16 @@ body {
 }
 .km-knead {
   transform-origin: 400px 560px;
-  animation: km-knead 0.72s ease-in-out infinite;
+  animation: km-knead 0.82s ease-in-out infinite;
 }
+
+/* Giant hands pressing down in turn (scene 2) */
+@keyframes km-press {
+  0%, 100% { transform: translateY(-16px); }
+  45% { transform: translateY(30px); }
+  60% { transform: translateY(24px); }
+}
+.km-press { animation: km-press 1.64s ease-in-out infinite; }
 
 @keyframes km-drift {
   from { transform: translateY(16px) rotate(-1.2deg); }
@@ -572,6 +568,28 @@ body {
   transform-origin: 400px 470px;
   animation: km-drift 1.5s ease-in-out infinite alternate;
 }
+
+/* Noodle-river current flowing toward the viewer (scene 5) */
+@keyframes km-river {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -420; }
+}
+.km-river { animation: km-river 2.2s linear infinite; }
+
+/* Clouds drifting over the continent (scene 6) */
+@keyframes km-cloud {
+  from { transform: translateX(-26px); }
+  to { transform: translateX(30px); }
+}
+.km-cloud { animation: km-cloud 3.4s ease-in-out infinite alternate; }
+
+/* Shooting star streaking past the planet (scene 7) */
+@keyframes km-shoot {
+  0%, 55% { opacity: 0; transform: translate(46px, -30px); }
+  65% { opacity: 1; }
+  92%, 100% { opacity: 0; transform: translate(-190px, 124px); }
+}
+.km-shoot { animation: km-shoot 3s ease-in infinite; }
 
 @keyframes km-galaxy-rot {
   from { transform: rotate(0deg); }
@@ -597,67 +615,78 @@ body {
 
 /* White-out at the tear; the galaxy emerges as it clears */
 @keyframes km-flash {
-  0%, 50.5% { opacity: 0; }
-  52% { opacity: 1; }
-  59%, 100% { opacity: 0; }
+  0% { opacity: 0; }
+  16% { opacity: 1; }
+  100% { opacity: 0; }
 }
 .km-flash {
   background: radial-gradient(circle at 50% 46%, #ffffff 0%, #fff3d6 36%, rgba(255, 194, 221, 0.9) 62%, rgba(179, 136, 255, 0.65) 84%, transparent 100%);
-  animation: km-flash var(--km-dur, 10s) ease both;
+  opacity: 0;
+  animation: km-flash 1.7s ease both;
+  animation-delay: var(--km-at, 22.65s);
 }
 
 @keyframes km-rays {
-  0%, 79% { opacity: 0; transform: translate(-50%, -50%) rotate(0deg) scale(0.5); }
-  81.5% { opacity: 0.85; transform: translate(-50%, -50%) rotate(7deg) scale(0.92); }
-  92% { opacity: 0.5; transform: translate(-50%, -50%) rotate(20deg) scale(1.12); }
-  97%, 100% { opacity: 0; transform: translate(-50%, -50%) rotate(26deg) scale(1.2); }
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(0deg) scale(0.5); }
+  12% { opacity: 0.85; transform: translate(-50%, -50%) rotate(7deg) scale(0.92); }
+  55% { opacity: 0.5; transform: translate(-50%, -50%) rotate(20deg) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(30deg) scale(1.22); }
 }
 .km-rays {
   background: repeating-conic-gradient(from 0deg,
     rgba(255, 213, 77, 0.5) 0deg 6deg, transparent 6deg 15deg);
   -webkit-mask-image: radial-gradient(circle, black 0%, transparent 66%);
   mask-image: radial-gradient(circle, black 0%, transparent 66%);
-  animation: km-rays var(--km-dur, 10s) ease both;
+  opacity: 0;
+  animation: km-rays 3.9s ease both;
+  animation-delay: var(--km-at, 25.8s);
   will-change: transform, opacity;
 }
 
-/* Title slam: oversized, overshoots, settles */
+/* Title slam: oversized, overshoots, settles, holds */
 @keyframes km-title {
-  0%, 79% { opacity: 0; transform: scale(3.1) rotate(-4deg); }
-  80.8% { opacity: 1; transform: scale(0.93) rotate(1deg); }
-  82% { opacity: 1; transform: scale(1.045) rotate(-0.4deg); }
-  83%, 95.5% { opacity: 1; transform: scale(1) rotate(0deg); }
-  98.5%, 100% { opacity: 0; transform: scale(1.06) rotate(0deg); }
+  0% { opacity: 0; transform: scale(3.1) rotate(-4deg); }
+  7% { opacity: 1; transform: scale(0.93) rotate(1deg); }
+  10% { opacity: 1; transform: scale(1.045) rotate(-0.4deg); }
+  13%, 100% { opacity: 1; transform: scale(1) rotate(0deg); }
 }
 .km-title {
+  opacity: 0;
   filter: drop-shadow(0 6px 26px rgba(255, 160, 220, 0.55)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
-  animation: km-title var(--km-dur, 10s) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: km-title 4.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--km-at, 25.9s);
   will-change: transform, opacity;
 }
 
 @keyframes km-sub {
-  0%, 83% { opacity: 0; transform: translateY(16px); }
-  86%, 95.5% { opacity: 1; transform: translateY(0); }
-  98.5%, 100% { opacity: 0; transform: translateY(-6px); }
+  0% { opacity: 0; transform: translateY(16px); }
+  16%, 100% { opacity: 1; transform: translateY(0); }
 }
-.km-sub { animation: km-sub var(--km-dur, 10s) ease both; }
+.km-sub {
+  opacity: 0;
+  animation: km-sub 3.5s ease both;
+  animation-delay: var(--km-at, 26.5s);
+}
 
 @keyframes km-progress {
   from { width: 0%; }
   to { width: 100%; }
 }
-.km-progress { animation: km-progress var(--km-dur, 10s) linear both; }
+.km-progress { animation: km-progress var(--km-dur, 30s) linear both; }
 
 @keyframes km-skip {
-  0%, 5% { opacity: 0; }
-  8%, 93% { opacity: 1; }
-  97.5%, 100% { opacity: 0; }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.km-skip { animation: km-skip var(--km-dur, 10s) ease both; }
+.km-skip {
+  opacity: 0;
+  animation: km-skip 0.6s ease both;
+  animation-delay: var(--km-at, 0.8s);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .kaibyaku-flash, .kaibyaku-ring { animation-duration: 0.01s; }
-  .km-heart, .km-knead, .km-drift, .km-galaxy-rot, .km-bob, .km-tw { animation: none; }
+  .km-heart, .km-knead, .km-press, .km-drift, .km-river, .km-cloud, .km-shoot, .km-galaxy-rot, .km-bob, .km-tw { animation: none; }
   .galaxy-swirl, .scale-drift, .shooting-star { animation: none; }
   .boost-danger { animation: none; }
   .heat-rumble, .speed-lines, .rainbow-vignette, .dough-glow, .combo-shake, .noren-sway { animation: none; }

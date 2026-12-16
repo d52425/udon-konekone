@@ -1038,8 +1038,9 @@ export function App() {
       ),
     ];
     if (!reduced) {
-      // SF synth BGM (kaibyakuBgm.ts): drone + heartbeat, glowing pad
-      // and echo arpeggio, riser into the tear, title boom. Skipping
+      // SF synth BGM (kaibyakuBgm.ts): the 30s score — heartbeat and
+      // kneading thumps, awakening swell, stardust/river arpeggios,
+      // continent drums, riser into the tear, title boom. Skipping
       // stops it in finishKaibyakuMovie. Mute setting wins.
       if (!muted) {
         try {
@@ -1052,8 +1053,9 @@ export function App() {
         }
       }
       const cue = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
-      cue(300, () => vibrate(25));
-      cue(1350, () => vibrate(25));
+      cue(400, () => vibrate(25));
+      cue(1500, () => vibrate(25));
+      cue(2600, () => vibrate(25));
       cue(KAIBYAKU_TITLE_MS, () => vibrate([70, 40, 150]));
     }
     movieTimersRef.current = timers;
