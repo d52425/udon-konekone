@@ -19,6 +19,7 @@ KNEAD_PER_BALL,
 MENUS,
 PRESTIGE_BASE_YEN,
 PRESTIGE_UPGRADES,
+SCALE_AUTO_IDS,
 TITLES,
 autoCost,
 autoMenuMultiplier,
@@ -40,14 +41,20 @@ fmtPower,
 feverBonusMsOf,
 fmtYen,
 freshState,
-hasBlessing,
+blessingComboWindowMs,
+blessingCost,
+blessingEffectText,
+blessingLevel,
 menuPriceOf,
 normalizeState,
+offlineCapSecOf,
 offlineMenuBoostOf,
+offlineRateOf,
 prestigeGain,
 prestigeMultiplier,
 prestigeTitle,
 prestigeYenFor,
+startingFunds,
 tapMenuMultiplier,
 tapMultiplier,
 type GameState,
@@ -153,18 +160,18 @@ const FEVER_MULTIPLIER = 3;
 
 /** Fever multiplier, raised by the 連打の記憶 blessing. */
 function feverMultiplierOf(state: GameState): number {
-  return hasBlessing(state, "memory_combo") ? 4 : FEVER_MULTIPLIER;
+  return FEVER_MULTIPLIER + blessingLevel(state, "memory_combo");
 }
 
 /** Crit multiplier, raised by the 会心の極意 blessing. */
 function critMultiplierOf(state: GameState): number {
-  return (hasBlessing(state, "memory_crit") ? 15 : CRIT_MULTIPLIER) + critMultiplierBonusOf(state);
+  return CRIT_MULTIPLIER + 5 * blessingLevel(state, "memory_crit") + critMultiplierBonusOf(state);
 }
 
 /** Crit chance for a chain, raised by the 会心の極意 blessing. */
 function critChanceOf(state: GameState, combo: number): number {
   return Math.min(
-    comboCritChance(combo) + (hasBlessing(state, "memory_crit") ? 0.1 : 0) + critChanceBonusOf(state),
+    comboCritChance(combo) + 0.1 * blessingLevel(state, "memory_crit") + critChanceBonusOf(state),
     0.5,
   );
 }
@@ -201,9 +208,6 @@ interface OfflineReport {
   minutes: number;
 }
 
-const OFFLINE_CAP_SEC = 8 * 3600;
-const OFFLINE_RATE = 0.5;
-
 /** Add knead points; converts completed balls into served bowls + sales. */
 function applyKnead(state: GameState, amount: number): { next: GameState; bowls: number; earned: number } {
   const menu = currentMenu(state);
@@ -230,6 +234,7 @@ export function App() {
   const [game, setGame] = useState<GameState | null>(null);
   const [tab, setTab] = useState<"upgrades" | "menu" | "achievements" | "kaibyaku">("upgrades");
   const [buyQty, setBuyQty] = useState<1 | 10 | 100 | 1000>(1);
+  const [blessingQty, setBlessingQty] = useState<1 | 10 | 100>(1);
   const [popups, setPopups] = useState<Popup[]>([]);
   const [particles, setParticles] = useState<Particle[]>([]);
   const [rings, setRings] = useState<Ring[]>([]);
@@ -338,12 +343,11 @@ export function App() {
       const elapsedSec = (Date.now() - new Date(updatedAt).getTime()) / 1000;
       const rate = autoPerSec(initial) * autoMultiplier(initial) * autoMenuMultiplier(initial);
       if (elapsedSec > 60 && rate > 0) {
-        const dreamKnead = hasBlessing(initial, "memory_offline");
         // ブラックホールうどん提供中の離席は、客も金も吸い込まれ続ける。
         const bh = offlineMenuBoostOf(initial);
         const effective =
-          Math.min(elapsedSec, (dreamKnead ? 24 * 3600 : OFFLINE_CAP_SEC) + bh.capBonusSec) *
-          ((dreamKnead ? 1 : OFFLINE_RATE) + bh.rateBonus);
+          Math.min(elapsedSec, offlineCapSecOf(initial) + bh.capBonusSec) *
+          (offlineRateOf(initial) + bh.rateBonus);
         const { next, bowls, earned } = applyKnead(initial, rate * effective);
         initial = next;
         if (bowls >= 1) {
@@ -681,7 +685,7 @@ export function App() {
 
     const windowMs =
       (fever ? COMBO_WINDOW_FEVER_MS : COMBO_WINDOW_MS) +
-      (hasBlessing(current, "memory_combo") ? 600 : 0) +
+      blessingComboWindowMs(current) +
       comboWindowBonusMsOf(current);
     comboWindowRef.current = windowMs;
     comboDeadlineRef.current = now + windowMs;
@@ -953,13 +957,22 @@ export function App() {
       playGlissando();
       vibrate([30, 40, 30, 40, 90]);
     }
-    // First 大陸 / 星 / 宇宙: the whole stage changes scale — celebrate it.
-    if (owned === 0 && (id === "tairiku" || id === "hoshi" || id === "uchu")) {
-      setMilestone({ key: idRef.current++, text: `✨${upgrade.name}誕生！！✨` });
+    // First of a scale tier (大陸 → 星 → 宇宙 → 神話5段): the whole
+    // stage changes scale — celebrate it.
+    if (owned === 0 && (SCALE_AUTO_IDS as readonly string[]).includes(id)) {
+      const isFinal = id === "souseishin";
+      setMilestone({
+        key: idRef.current++,
+        text: isFinal ? "🌞饂飩創世神 降臨！！🌞" : `✨${upgrade.name}誕生！！✨`,
+      });
       setRaysKey((k) => k + 1);
-      sparkleRain(70, 100);
+      sparkleRain(isFinal ? 90 : 70, isFinal ? 220 : 100);
       burstCoins(24);
       doughRef.current?.hop(340);
+      if (isFinal) {
+        setKaibyakuKey((k) => k + 1);
+        setShake("lg");
+      }
       addToast(upgrade.emoji, `${upgrade.name} 誕生！`, `${upgrade.desc}捏ね場の景色が変わった！`);
       playGlissando();
       vibrate([40, 50, 40, 50, 120]);
@@ -1024,9 +1037,9 @@ export function App() {
       orbs: (current.orbs ?? 0) + gain,
       totalOrbs: (current.totalOrbs ?? 0) + gain,
       runEarned: 0,
-      prestigeUpgrades: current.prestigeUpgrades ?? [],
-      // 前世の蓄え: start the new world with funds
-      money: hasBlessing(current, "memory_funds") ? 1_000_000 : 0,
+      prestigeUpgrades: current.prestigeUpgrades ?? {},
+      // 前世の蓄え: start the new world with funds (grows per level)
+      money: startingFunds(current),
     };
     setConfirmPrestige(false);
     playKaibyakuMovie({
@@ -1177,21 +1190,52 @@ export function App() {
     vibrate([60, 60, 60, 60, 160]);
   }
 
+  /** Blessings stack: buy `blessingQty` levels at once (price is the
+   *  sum of each level's rising cost), effects compound per level. */
   function buyBlessing(upgrade: PrestigeUpgrade) {
     const current = gameRef.current;
     if (!current) return;
-    if (hasBlessing(current, upgrade.id) || (current.orbs ?? 0) < upgrade.cost) return;
+    const level = blessingLevel(current, upgrade.id);
+    const cost = blessingCost(upgrade, level, blessingQty);
+    if ((current.orbs ?? 0) < cost) return;
+    const nextLevel = level + blessingQty;
     const next: GameState = {
       ...current,
-      orbs: (current.orbs ?? 0) - upgrade.cost,
-      prestigeUpgrades: [...(current.prestigeUpgrades ?? []), upgrade.id],
+      orbs: (current.orbs ?? 0) - cost,
+      prestigeUpgrades: {
+        ...(current.prestigeUpgrades ?? {}),
+        [upgrade.id]: nextLevel,
+      },
     };
     setGame(next);
     saveMutateRef.current(next);
-    addToast(upgrade.emoji, `加護「${upgrade.name}」を授かった！`, upgrade.desc);
-    sparkleRain(40, 120);
+    addToast(
+      upgrade.emoji,
+      blessingQty > 1
+        ? `加護「${upgrade.name}」×${blessingQty} 重ねた！！`
+        : `加護「${upgrade.name}」を授かった！`,
+      `Lv.${level} → Lv.${nextLevel}：${blessingEffectText(upgrade, nextLevel)}`,
+    );
+    if (blessingQty === 100) {
+      // A hundred blessings at once: full creation fanfare.
+      setMilestone({ key: idRef.current++, text: "🌈加護 ×100！！🌈" });
+      setCritFlashKey((k) => k + 1);
+      setRaysKey((k) => k + 1);
+      setShake("lg");
+      sparkleRain(70, 200);
+      burstCoins(20);
+      doughRef.current?.hop(340);
+      vibrate([40, 50, 40, 50, 160]);
+    } else if (blessingQty === 10) {
+      sparkleRain(55, 140);
+      burstCoins(16);
+      doughRef.current?.hop(260);
+      vibrate([30, 40, 30, 40, 90]);
+    } else {
+      sparkleRain(40, 120);
+      vibrate([30, 40, 90]);
+    }
     playGlissando();
-    vibrate([30, 40, 90]);
   }
 
   if (saveQuery.isPending || !game) {
@@ -1252,13 +1296,14 @@ export function App() {
   // Combo heat 0..~1.7 drives the whole stage's rampage level.
   const heat = Math.min(combo / 70, 1.7) + (feverActive ? 0.35 : 0);
   const rumblePx = combo >= 75 ? 5.5 : combo >= 50 ? 4 : combo >= 25 ? 2.6 : 0;
-  // Endgame scale: owning 大陸 / 星 / 宇宙 transforms the stage backdrop.
-  const scaleLevel =
-    (game.autoCounts["uchu"] ?? 0) > 0 ? 3
-    : (game.autoCounts["hoshi"] ?? 0) > 0 ? 2
-    : (game.autoCounts["tairiku"] ?? 0) > 0 ? 1
-    : 0;
-  const scaleBadge = ["", "🗺️ うどん大陸", "🪐 うどんの星", "🌌 うどん宇宙"][scaleLevel] ?? "";
+  // Endgame scale: the highest owned tier (大陸 → 星 → 宇宙 → 神話5段)
+  // transforms the stage backdrop and the header badge.
+  const scaleLevel = SCALE_AUTO_IDS.reduce(
+    (level, id, i) => ((game.autoCounts[id] ?? 0) > 0 ? i + 1 : level),
+    0,
+  );
+  const scaleTier = AUTO_UPGRADES.find((u) => u.id === SCALE_AUTO_IDS[scaleLevel - 1]);
+  const scaleBadge = scaleTier ? `${scaleTier.emoji} ${scaleTier.name}` : "";
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -1787,7 +1832,8 @@ export function App() {
               {FEVER_EVERY}コンボごとに<span className="rainbow-text font-black">✨キラキラフィーバー（さらに×{feverMult}）</span>突入！
               生地は物理演算：押す・こする・両手で挟む・弾き飛ばす、全部できます。
               設備を極めると🗺️<span className="rainbow-text font-black">うどん大陸</span>→🪐<span className="rainbow-text font-black">うどんの星</span>→🌌<span className="rainbow-text font-black">うどん宇宙</span>
-              へ規模が跳ね上がり、捏ね場の景色そのものが変わります。
+              へ規模が跳ね上がり、その先は⛩️高天原→🙏八百万→🏝️国産み→🌪️混沌饂飩→🌞<span className="rainbow-text font-black">饂飩創世神</span>
+              と神話の領域へ。捏ね場の景色そのものが変わります。
               メニューは単価だけでなく効果つき：すだちでコンボ持続、きつねで設備加速、明太ピンクで会心率アップ、
               虹色でブースト上限×16、銀河ぶっかけでフィーバー延長、ブラックホールで留守中も吸い込み、
               最終メニュー🌅開闢うどんは開闢回数で単価が伸びる。
@@ -1883,7 +1929,7 @@ export function App() {
                     name={u.name}
                     desc={`${u.desc}（+${fmt(u.perSec * autoMultiplier(game))}こね/秒${owned > 0 ? `、合計+${fmt(u.perSec * autoMultiplier(game) * owned)}/秒` : ""}${buyQty > 1 ? `、×${buyQty}で+${fmt(u.perSec * autoMultiplier(game) * buyQty)}/秒` : ""}）`}
                     badge={owned > 0 ? `×${owned.toLocaleString("ja-JP")}` : undefined}
-                    epic={u.id === "tairiku" || u.id === "hoshi" || u.id === "uchu"}
+                    epic={(SCALE_AUTO_IDS as readonly string[]).includes(u.id)}
                     cost={cost}
                     affordable={game.money >= cost}
                     onBuy={() => buyAuto(u.id)}
@@ -2021,12 +2067,41 @@ export function App() {
                 </button>
               </div>
 
-              {/* Permanent blessings */}
-              <h2 className="font-black">🔮 開闢の加護（永続・開闢しても消えない）</h2>
+              {/* Permanent blessings: stackable, bulk-buyable */}
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-black">🔮 開闢の加護（永続・重ねがけ可）</h2>
+                <div className="flex shrink-0 overflow-hidden rounded-full border border-[var(--border)]" aria-label="加護の購入レベル数">
+                  {([1, 10, 100] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      aria-pressed={blessingQty === q}
+                      aria-label={`加護を${q}レベルずつ買う`}
+                      onClick={() => setBlessingQty(q)}
+                      className={`px-2 py-1 text-sm font-black tabular-nums sm:px-3 ${
+                        blessingQty === q
+                          ? q === 100
+                            ? "rainbow-bar text-white shadow-[inset_0_0_0_2px_rgba(255,255,255,0.65),0_0_14px_rgba(255,122,200,0.8)] [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]"
+                            : q === 10
+                              ? "bg-[linear-gradient(92deg,#ff5964,#ffb703,#6ee86e,#4cc9f0,#b388ff)] text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.45)]"
+                              : "bg-[var(--accent)] text-[var(--on-accent)]"
+                          : "bg-[var(--surface)] text-[var(--dim)]"
+                      }`}
+                    >
+                      ×{q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-xs font-bold text-[var(--dim)]">
+                同じ加護を何重にも授かれる。重ねるごとに価格は上がり、効果も重なる（倍率系は累乗、加算系は加算）。価格は{blessingQty > 1 ? `${blessingQty}レベル分の合計` : "次の1レベル分"}。
+              </p>
               <div className="space-y-2">
                 {PRESTIGE_UPGRADES.map((u) => {
-                  const owned = hasBlessing(game, u.id);
-                  const affordable = (game.orbs ?? 0) >= u.cost;
+                  const level = blessingLevel(game, u.id);
+                  const owned = level > 0;
+                  const cost = blessingCost(u, level, blessingQty);
+                  const affordable = (game.orbs ?? 0) >= cost;
                   return (
                     <div
                       key={u.id}
@@ -2046,24 +2121,31 @@ export function App() {
                     >
                       <span className="text-3xl" aria-hidden="true">{owned ? u.emoji : "🔒"}</span>
                       <div className="min-w-0 flex-1">
-                        <p className={`font-black ${owned ? "rainbow-text" : ""}`}>{u.name}</p>
+                        <p className={`font-black ${owned ? "rainbow-text" : ""}`}>
+                          {u.name}
+                          {owned && (
+                            <span className="ml-2 rounded-full bg-[#ffb703] px-2 py-0.5 align-middle text-xs font-black text-[#5c3d00]">
+                              Lv.{level.toLocaleString("ja-JP")}
+                            </span>
+                          )}
+                        </p>
                         <p className="text-xs font-bold text-[var(--dim)]">{u.desc}</p>
+                        {owned && (
+                          <p className="text-xs font-black tabular-nums text-[var(--accent)]">
+                            現在：{blessingEffectText(u, level)}
+                            {blessingQty > 1 && ` → Lv.${(level + blessingQty).toLocaleString("ja-JP")}で${blessingEffectText(u, level + blessingQty)}`}
+                          </p>
+                        )}
                       </div>
-                      {owned ? (
-                        <span className="shrink-0 rounded-full bg-[#ffb703] px-3 py-1.5 text-sm font-black text-[#5c3d00]">
-                          授かり済み
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => buyBlessing(u)}
-                          disabled={!affordable}
-                          aria-label={`加護「${u.name}」を授かる（開闢玉${u.cost}個）`}
-                          className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-2 text-sm font-black tabular-nums text-[var(--on-accent)] transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
-                        >
-                          🔮{fmt(u.cost)}個
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => buyBlessing(u)}
+                        disabled={!affordable}
+                        aria-label={`加護「${u.name}」を${blessingQty}レベル授かる（開闢玉${fmt(cost)}個、Lv.${level}からLv.${level + blessingQty}へ）`}
+                        className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-2 text-sm font-black tabular-nums text-[var(--on-accent)] transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+                      >
+                        🔮{fmt(cost)}個{blessingQty > 1 ? ` ×${blessingQty}` : ""}
+                      </button>
                     </div>
                   );
                 })}
@@ -2341,7 +2423,10 @@ const COSMOS_STARS = Array.from({ length: 72 }, (_, i) => ({
 /**
  * Stage backdrop that grows with the endgame equipment:
  * 1 = うどん大陸 (landmass + noodle rivers), 2 = うどんの星 (ringed dough
- * planet behind the dough), 3 = うどん宇宙 (deep space + galaxy swirl).
+ * planet), 3 = うどん宇宙 (deep space + galaxy swirl), then the mythic
+ * tiers: 4 = 高天原 (sea of clouds + shrine), 5 = 八百万 (a host of
+ * kneading gods), 6 = 国産み (noodle strand dripping islands into the
+ * sea), 7 = 混沌饂飩 (formless dough vortex), 8 = 饂飩創世神 (radiant dawn).
  */
 function ScaleBackdrop({ level }: { level: number }) {
   if (level === 1) {
@@ -2414,7 +2499,8 @@ function ScaleBackdrop({ level }: { level: number }) {
       </div>
     );
   }
-  return (
+  if (level === 3) {
+    return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0">
       <div
         className="absolute inset-0"
@@ -2444,6 +2530,160 @@ function ScaleBackdrop({ level }: { level: number }) {
       <span className="scale-drift absolute left-[5%] top-[19%] text-5xl drop-shadow-[0_0_16px_rgba(255,194,221,0.9)]">🪐</span>
       <span className="scale-drift absolute right-[7%] top-[27%] text-3xl drop-shadow-[0_0_14px_rgba(174,233,255,0.9)]" style={{ animationDelay: "0.8s" }}>🌍</span>
       <span className="scale-drift absolute bottom-[30%] left-[6%] text-2xl drop-shadow-[0_0_12px_rgba(255,211,77,0.9)]" style={{ animationDelay: "1.6s" }}>☄️</span>
+    </div>
+    );
+  }
+  if (level === 4) {
+    // 高天原: dawn sky over a sea of clouds, shrine gate on the horizon.
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(255,183,120,0.55), rgba(255,194,221,0.38) 42%, rgba(255,243,214,0.30) 68%, transparent 92%)",
+          }}
+        />
+        <div className="absolute left-1/2 top-[16%] h-24 w-24 -translate-x-1/2 rounded-full bg-[#fff3d6] opacity-90 shadow-[0_0_60px_rgba(255,211,77,0.95)]" />
+        <span className="absolute bottom-[30%] left-1/2 -translate-x-1/2 text-7xl opacity-80 drop-shadow-[0_0_18px_rgba(255,183,3,0.8)]">⛩️</span>
+        <svg viewBox="0 0 600 430" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+          <path d="M0 356 Q80 318 170 348 T360 342 T600 352 V430 H0 Z" fill="#ffffff" opacity="0.55" />
+          <path d="M0 392 Q110 356 230 386 T470 380 T600 390 V430 H0 Z" fill="#fff7e8" opacity="0.75" />
+        </svg>
+        <span className="scale-drift absolute left-[6%] top-[24%] text-3xl opacity-90">☁️</span>
+        <span className="scale-drift absolute right-[8%] top-[32%] text-4xl opacity-90" style={{ animationDelay: "1.2s" }}>☁️</span>
+        <span className="scale-drift absolute left-[14%] top-[44%] text-2xl opacity-80" style={{ animationDelay: "0.6s" }}>🕊️</span>
+      </div>
+    );
+  }
+  if (level === 5) {
+    // 八百万: a golden host of gods, hands and sparkles filling the sky.
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 38%, rgba(255,211,77,0.42), rgba(255,122,200,0.26) 48%, rgba(120,60,180,0.30) 82%, transparent 100%)",
+          }}
+        />
+        {COSMOS_STARS.map((st, i) => (
+          <span
+            key={i}
+            className="twinkle absolute"
+            style={{
+              left: `${st.x}%`,
+              top: `${st.y}%`,
+              fontSize: 10 + (i % 4) * 5,
+              color: st.color,
+              animationDelay: `${st.delay}s`,
+            }}
+          >
+            {i % 5 === 0 ? "🙏" : "✦"}
+          </span>
+        ))}
+        <span className="scale-drift absolute left-[5%] top-[18%] text-4xl drop-shadow-[0_0_16px_rgba(255,211,77,0.9)]">🙌</span>
+        <span className="scale-drift absolute right-[6%] top-[24%] text-4xl drop-shadow-[0_0_16px_rgba(255,194,221,0.9)]" style={{ animationDelay: "0.9s" }}>🙌</span>
+        <span className="scale-drift absolute bottom-[28%] left-[10%] text-3xl" style={{ animationDelay: "1.5s" }}>⛩️</span>
+        <span className="scale-drift absolute bottom-[30%] right-[11%] text-3xl" style={{ animationDelay: "0.4s" }}>🏮</span>
+      </div>
+    );
+  }
+  if (level === 6) {
+    // 国産み: a noodle strand drips from heaven, islands born in the sea.
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(140,210,255,0.42), rgba(190,235,255,0.22) 46%, rgba(40,130,200,0.38) 78%, rgba(20,90,160,0.45) 100%)",
+          }}
+        />
+        <svg viewBox="0 0 600 430" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+          {/* the dripping noodle strand */}
+          <path d="M300 -10 Q286 90 302 170 Q314 232 300 300" fill="none" stroke="#bd843f" strokeWidth="17" strokeLinecap="round" opacity="0.9" />
+          <path d="M300 -10 Q286 90 302 170 Q314 232 300 300" fill="none" stroke="#fff6df" strokeWidth="12" strokeLinecap="round" />
+          <circle cx="300" cy="316" r="13" fill="#fff6df" stroke="#bd843f" strokeWidth="3" />
+          {/* newborn islands */}
+          <path d="M196 372 Q300 322 404 372 Q360 396 300 396 Q240 396 196 372 Z" fill="#5a9e4b" opacity="0.85" />
+          <path d="M36 398 Q110 366 184 398 Q140 416 108 416 Q70 416 36 398 Z" fill="#6cb85c" opacity="0.8" />
+          <path d="M420 400 Q496 368 566 400 Q524 418 492 418 Q452 418 420 400 Z" fill="#6cb85c" opacity="0.8" />
+          {/* waves */}
+          <path d="M0 404 Q60 390 120 404 T240 404 T360 404 T480 404 T600 404" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" opacity="0.55" />
+          <path d="M0 424 Q60 410 120 424 T240 424 T360 424 T480 424 T600 424" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" opacity="0.4" />
+        </svg>
+        <span className="absolute bottom-[19%] left-[44%] text-3xl">🌲</span>
+        <span className="scale-drift absolute left-[8%] top-[16%] text-3xl opacity-90">☁️</span>
+        <span className="scale-drift absolute right-[9%] top-[22%] text-2xl opacity-90" style={{ animationDelay: "1.1s" }}>🕊️</span>
+      </div>
+    );
+  }
+  if (level === 7) {
+    // 混沌饂飩: formless dough swirling in pre-creation darkness.
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 44%, rgba(90,40,140,0.55), rgba(24,8,52,0.88) 58%, rgba(6,2,20,0.95) 100%)",
+          }}
+        />
+        <div className="galaxy-swirl absolute left-1/2 top-[44%] aspect-square w-[min(115vw,580px)] rounded-full" />
+        <div className="rainbow-halo absolute left-1/2 top-[44%] aspect-square w-[min(92vw,470px)] rounded-full opacity-70" />
+        {COSMOS_STARS.slice(0, 36).map((st, i) => (
+          <span
+            key={i}
+            className="twinkle absolute rounded-full"
+            style={{
+              left: `${st.x}%`,
+              top: `${st.y}%`,
+              width: st.size,
+              height: st.size,
+              backgroundColor: st.color,
+              boxShadow: `0 0 9px ${st.color}`,
+              animationDelay: `${st.delay}s`,
+            }}
+          />
+        ))}
+        <span className="scale-drift absolute left-[6%] top-[20%] text-4xl drop-shadow-[0_0_18px_rgba(179,136,255,0.95)]">🌪️</span>
+        <span className="scale-drift absolute bottom-[28%] right-[7%] text-3xl drop-shadow-[0_0_16px_rgba(255,122,200,0.9)]" style={{ animationDelay: "1.3s" }}>🌀</span>
+      </div>
+    );
+  }
+  // 饂飩創世神: radiant dawn, rays and halo over the remade world.
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(circle at 50% 40%, rgba(255,246,214,0.85), rgba(255,211,120,0.5) 38%, rgba(255,160,200,0.34) 64%, rgba(150,110,255,0.28) 88%, transparent 100%)",
+        }}
+      />
+      <div className="speed-lines absolute left-1/2 top-[42%] aspect-square w-[min(120vw,620px)] rounded-full opacity-80" />
+      <div className="rainbow-halo absolute left-1/2 top-[42%] aspect-square w-[min(88vw,450px)] rounded-full" />
+      <div className="absolute left-1/2 top-[13%] h-28 w-28 -translate-x-1/2 rounded-full bg-[#fffbe8] opacity-95 shadow-[0_0_80px_rgba(255,211,77,1)]" />
+      {COSMOS_STARS.map((st, i) => (
+        <span
+          key={i}
+          className="twinkle absolute"
+          style={{
+            left: `${st.x}%`,
+            top: `${st.y}%`,
+            fontSize: 11 + (i % 4) * 5,
+            color: st.color,
+            animationDelay: `${st.delay}s`,
+          }}
+        >
+          ✦
+        </span>
+      ))}
+      <span className="scale-drift absolute left-[5%] top-[26%] text-4xl drop-shadow-[0_0_18px_rgba(255,211,77,0.95)]">⛩️</span>
+      <span className="scale-drift absolute right-[6%] top-[30%] text-4xl drop-shadow-[0_0_18px_rgba(255,194,221,0.95)]" style={{ animationDelay: "0.8s" }}>🙏</span>
+      <span className="scale-drift absolute bottom-[27%] left-[9%] text-3xl" style={{ animationDelay: "1.4s" }}>🏝️</span>
+      <span className="scale-drift absolute bottom-[29%] right-[10%] text-3xl" style={{ animationDelay: "0.5s" }}>🌅</span>
     </div>
   );
 }

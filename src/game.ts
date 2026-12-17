@@ -20,7 +20,7 @@ export interface GameState {
   orbs: number; // 開闢玉 on hand (spendable on permanent blessings)
   totalOrbs: number; // 開闢玉 ever earned (drives the permanent multiplier)
   runEarned: number; // yen earned this run (drives the next prestige gain)
-  prestigeUpgrades: string[]; // permanent blessings bought with orbs
+  prestigeUpgrades: Record<string, number>; // blessing id -> level (stackable)
 }
 
 export function freshState(): GameState {
@@ -41,14 +41,36 @@ export function freshState(): GameState {
     orbs: 0,
     totalOrbs: 0,
     runEarned: 0,
-    prestigeUpgrades: [],
+    prestigeUpgrades: {},
   };
+}
+
+/** Saves from before blessings became stackable stored owned ids as a
+ *  string array; each owned blessing carries over as level 1. */
+export type LegacyGameState = Omit<GameState, "prestigeUpgrades"> & {
+  prestigeUpgrades?: string[] | Record<string, number>;
+};
+
+function normalizeBlessings(
+  raw: string[] | Record<string, number> | undefined,
+): Record<string, number> {
+  const levels: Record<string, number> = {};
+  if (Array.isArray(raw)) {
+    for (const id of raw) levels[id] = (levels[id] ?? 0) + 1;
+    return levels;
+  }
+  if (raw && typeof raw === "object") {
+    for (const [id, level] of Object.entries(raw)) {
+      if (Number.isFinite(level) && level > 0) levels[id] = Math.floor(level);
+    }
+  }
+  return levels;
 }
 
 /** Fill in prestige fields for saves from before 饂飩開闢 existed.
  *  A legacy save's whole lifetime earnings count as this run's, so a
  *  long-played shop can open the heavens right away. */
-export function normalizeState(state: Partial<GameState> & GameState): GameState {
+export function normalizeState(state: LegacyGameState): GameState {
   return {
     ...freshState(),
     ...state,
@@ -56,7 +78,7 @@ export function normalizeState(state: Partial<GameState> & GameState): GameState
     orbs: state.orbs ?? 0,
     totalOrbs: state.totalOrbs ?? 0,
     runEarned: state.runEarned ?? state.totalEarned ?? 0,
-    prestigeUpgrades: state.prestigeUpgrades ?? [],
+    prestigeUpgrades: normalizeBlessings(state.prestigeUpgrades),
     bestCombo: state.bestCombo ?? 0,
   };
 }
@@ -93,30 +115,50 @@ export interface PrestigeUpgrade {
   name: string;
   emoji: string;
   desc: string;
-  cost: number; // 開闢玉
+  cost: number; // 開闢玉 for the first level
+  /** Each further level costs this many times the previous one, so
+   *  stacking the strongest blessings stays an orb sink. */
+  costGrowth: number;
 }
 
+/** Blessings stack without a level cap: multiplier blessings compound
+ *  (×3 per level = ×3^Lv), additive ones add per level. Level 1 is
+ *  exactly the old one-time effect, so old saves carry over as-is. */
 export const PRESTIGE_UPGRADES: PrestigeUpgrade[] = [
-  { id: "genesis_hand", name: "開闢の手", emoji: "🖐️", desc: "タップのこね量 ×3。世界を捏ね直した手は違う。", cost: 3 },
-  { id: "memory_funds", name: "前世の蓄え", emoji: "💰", desc: "開闢直後から売上金 ¥100万を所持して始まる。", cost: 8 },
-  { id: "memory_machines", name: "設備の記憶", emoji: "⚙️", desc: "自動設備のこね量 ×2。前世の設計図が残っている。", cost: 20 },
-  { id: "memory_combo", name: "連打の記憶", emoji: "🔥", desc: "コンボゲージの持続 +0.6秒、キラキラフィーバー ×4 に強化。", cost: 35 },
-  { id: "memory_price", name: "老舗の格", emoji: "🏮", desc: "全メニューの単価 ×2。開闢を経た店の格が違う。", cost: 60 },
-  { id: "memory_crit", name: "会心の極意", emoji: "✦", desc: "会心率 +10%、会心の倍率 ×10 → ×15。", cost: 100 },
-  { id: "memory_offline", name: "夢の中でも捏ねる", emoji: "🌙", desc: "留守中の効率 50% → 100%、上限 8時間 → 24時間。", cost: 180 },
-  { id: "genesis_all", name: "饂飩創世", emoji: "🌌", desc: "全てのこね量 ×5。麺が宇宙を形作る。", cost: 400 },
+  { id: "genesis_hand", name: "開闢の手", emoji: "🖐️", desc: "重ねるごとにタップのこね量 ×3（累乗）。世界を捏ね直した手は違う。", cost: 3, costGrowth: 1.6 },
+  { id: "memory_funds", name: "前世の蓄え", emoji: "💰", desc: "開闢直後から売上金 ¥100万を所持して始まる。重ねるごとに開始資金 ×5。", cost: 8, costGrowth: 1.4 },
+  { id: "memory_machines", name: "設備の記憶", emoji: "⚙️", desc: "重ねるごとに自動設備のこね量 ×2（累乗）。前世の設計図が残っている。", cost: 20, costGrowth: 1.4 },
+  { id: "memory_combo", name: "連打の記憶", emoji: "🔥", desc: "1重ねごとにコンボゲージの持続 +0.6秒（最大+3.0秒）、キラキラフィーバーの倍率 +1。", cost: 35, costGrowth: 1.3 },
+  { id: "memory_price", name: "老舗の格", emoji: "🏮", desc: "重ねるごとに全メニューの単価 ×2（累乗）。開闢を経た店の格が違う。", cost: 60, costGrowth: 1.4 },
+  { id: "memory_crit", name: "会心の極意", emoji: "✦", desc: "1重ねごとに会心率 +10%、会心の倍率 +5。", cost: 100, costGrowth: 1.3 },
+  { id: "memory_offline", name: "夢の中でも捏ねる", emoji: "🌙", desc: "1重ねごとに留守中の効率 +50%、上限 +16時間。", cost: 180, costGrowth: 1.3 },
+  { id: "genesis_all", name: "饂飩創世", emoji: "🌌", desc: "重ねるごとに全てのこね量 ×5（累乗）。麺が宇宙を形作る。", cost: 400, costGrowth: 1.9 },
 ];
 
+export function blessingLevel(state: GameState, id: string): number {
+  return state.prestigeUpgrades?.[id] ?? 0;
+}
+
 export function hasBlessing(state: GameState, id: string): boolean {
-  return (state.prestigeUpgrades ?? []).includes(id);
+  return blessingLevel(state, id) > 0;
+}
+
+/** Total 開闢玉 cost of buying `qty` more levels at current `level`. */
+export function blessingCost(u: PrestigeUpgrade, level: number, qty: number): number {
+  let total = 0;
+  for (let i = 0; i < qty; i++) {
+    total += Math.ceil(u.cost * Math.pow(u.costGrowth, level + i));
+    if (!Number.isFinite(total)) return Infinity;
+  }
+  return total;
 }
 
 /** Multiplier on tap kneading from prestige + blessings. */
 export function tapMultiplier(state: GameState): number {
   return (
     prestigeMultiplier(state) *
-    (hasBlessing(state, "genesis_hand") ? 3 : 1) *
-    (hasBlessing(state, "genesis_all") ? 5 : 1)
+    Math.pow(3, blessingLevel(state, "genesis_hand")) *
+    Math.pow(5, blessingLevel(state, "genesis_all"))
   );
 }
 
@@ -124,14 +166,59 @@ export function tapMultiplier(state: GameState): number {
 export function autoMultiplier(state: GameState): number {
   return (
     prestigeMultiplier(state) *
-    (hasBlessing(state, "memory_machines") ? 2 : 1) *
-    (hasBlessing(state, "genesis_all") ? 5 : 1)
+    Math.pow(2, blessingLevel(state, "memory_machines")) *
+    Math.pow(5, blessingLevel(state, "genesis_all"))
   );
 }
 
 /** Multiplier on bowl prices from blessings. */
 export function priceMultiplier(state: GameState): number {
-  return hasBlessing(state, "memory_price") ? 2 : 1;
+  return Math.pow(2, blessingLevel(state, "memory_price"));
+}
+
+/** 前世の蓄え: money in hand right after 開闢 (¥100万, ×5 per extra level). */
+export function startingFunds(state: GameState): number {
+  const level = blessingLevel(state, "memory_funds");
+  return level > 0 ? 1_000_000 * Math.pow(5, level - 1) : 0;
+}
+
+/** 連打の記憶: combo gauge extension, capped so the chain still needs taps. */
+export function blessingComboWindowMs(state: GameState): number {
+  return Math.min(600 * blessingLevel(state, "memory_combo"), 3000);
+}
+
+/** 夢の中でも捏ねる: offline efficiency (50% base, +50% per level). */
+export function offlineRateOf(state: GameState): number {
+  return 0.5 * (1 + blessingLevel(state, "memory_offline"));
+}
+
+/** 夢の中でも捏ねる: offline cap in seconds (8h base, +16h per level). */
+export function offlineCapSecOf(state: GameState): number {
+  return (8 + 16 * blessingLevel(state, "memory_offline")) * 3600;
+}
+
+/** Human-readable total effect of a blessing at `level` (level >= 1). */
+export function blessingEffectText(u: PrestigeUpgrade, level: number): string {
+  switch (u.id) {
+    case "genesis_hand":
+      return `タップのこね量 ×${fmt(Math.pow(3, level))}`;
+    case "memory_funds":
+      return `開闢直後の所持金 ${fmtYen(1_000_000 * Math.pow(5, level - 1))}`;
+    case "memory_machines":
+      return `自動設備のこね量 ×${fmt(Math.pow(2, level))}`;
+    case "memory_combo":
+      return `コンボ持続 +${(Math.min(0.6 * level, 3)).toFixed(1)}秒／フィーバー ×${3 + level}`;
+    case "memory_price":
+      return `全メニューの単価 ×${fmt(Math.pow(2, level))}`;
+    case "memory_crit":
+      return `会心率 +${10 * level}%／会心倍率 ×${10 + 5 * level}`;
+    case "memory_offline":
+      return `留守中効率 ${50 * (1 + level)}%／上限 ${8 + 16 * level}時間`;
+    case "genesis_all":
+      return `全てのこね量 ×${fmt(Math.pow(5, level))}`;
+    default:
+      return u.desc;
+  }
 }
 
 export interface PrestigeTitle {
@@ -194,7 +281,26 @@ export const AUTO_UPGRADES: AutoUpgrade[] = [
   { id: "tairiku", name: "うどん大陸", emoji: "🗺️", desc: "大陸まるごと生地。山脈は麺、川は出汁。", baseCost: 500_000_000_000, perSec: 7_000_000 },
   { id: "hoshi", name: "うどんの星", emoji: "🪐", desc: "惑星ひとつが巨大な生地玉。衛星も捏ねる。", baseCost: 15_000_000_000_000, perSec: 60_000_000 },
   { id: "uchu", name: "うどん宇宙", emoji: "🌌", desc: "銀河の渦は麺の渦。宇宙そのものが捏ねられている。", baseCost: 500_000_000_000_000, perSec: 550_000_000 },
+  // --- 神話の領域: 宇宙の先は神々の世界 ---
+  { id: "takamagahara", name: "高天原うどん", emoji: "⛩️", desc: "雲海の上の神殿で、神々の食卓に供える一杯。", baseCost: 15_000_000_000_000_000, perSec: 5_000_000_000 },
+  { id: "yaoyorozu", name: "八百万うどん", emoji: "🙏", desc: "八百万の神が一斉に捏ねる。手の数が桁違い。", baseCost: 500_000_000_000_000_000, perSec: 45_000_000_000 },
+  { id: "kuniumi", name: "国産みうどん", emoji: "🏝️", desc: "天から麺を垂らして国土を産む。島々は麺の雫から。", baseCost: 15_000_000_000_000_000_000, perSec: 400_000_000_000 },
+  { id: "konton", name: "混沌饂飩", emoji: "🌪️", desc: "開闢前の混沌そのもの。形なき生地が渦巻いている。", baseCost: 500_000_000_000_000_000_000, perSec: 3_600_000_000_000 },
+  { id: "souseishin", name: "饂飩創世神", emoji: "🌞", desc: "最終到達点。世界はこの一杯から捏ね直される。", baseCost: 15_000_000_000_000_000_000_000, perSec: 32_000_000_000_000 },
 ];
+
+/** Endgame equipment that transforms the stage, smallest to largest.
+ *  Owning the highest one sets the backdrop / header badge scale. */
+export const SCALE_AUTO_IDS = [
+  "tairiku",
+  "hoshi",
+  "uchu",
+  "takamagahara",
+  "yaoyorozu",
+  "kuniumi",
+  "konton",
+  "souseishin",
+] as const;
 
 const COST_GROWTH = 1.15;
 
@@ -350,6 +456,11 @@ export const TITLES: Title[] = [
   { bowls: 10_000_000_000, name: "大陸の覇者" },
   { bowls: 100_000_000_000, name: "うどんの星の主" },
   { bowls: 1_000_000_000_000, name: "うどん宇宙の創造主" },
+  { bowls: 10_000_000_000_000, name: "高天原に供える者" },
+  { bowls: 100_000_000_000_000, name: "八百万を統べる麺匠" },
+  { bowls: 1_000_000_000_000_000, name: "国産みの神" },
+  { bowls: 10_000_000_000_000_000, name: "混沌を捏ねる者" },
+  { bowls: 100_000_000_000_000_000, name: "饂飩創世神" },
 ];
 
 export function currentTitle(totalBowls: number): Title {
@@ -385,6 +496,11 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "tairiku1", emoji: "🗺️", name: "うどん大陸誕生", desc: "うどん大陸を手に入れる", check: (s) => (s.autoCounts["tairiku"] ?? 0) >= 1 },
   { id: "hoshi1", emoji: "🪐", name: "うどんの星誕生", desc: "うどんの星を手に入れる", check: (s) => (s.autoCounts["hoshi"] ?? 0) >= 1 },
   { id: "uchu1", emoji: "🌌", name: "うどん宇宙誕生", desc: "うどん宇宙を手に入れる", check: (s) => (s.autoCounts["uchu"] ?? 0) >= 1 },
+  { id: "takamagahara1", emoji: "⛩️", name: "高天原到達", desc: "高天原うどんを手に入れる", check: (s) => (s.autoCounts["takamagahara"] ?? 0) >= 1 },
+  { id: "yaoyorozu1", emoji: "🙏", name: "八百万の手", desc: "八百万うどんを手に入れる", check: (s) => (s.autoCounts["yaoyorozu"] ?? 0) >= 1 },
+  { id: "kuniumi1", emoji: "🏝️", name: "国産み", desc: "国産みうどんを手に入れる", check: (s) => (s.autoCounts["kuniumi"] ?? 0) >= 1 },
+  { id: "konton1", emoji: "🌪️", name: "混沌を捏ねる", desc: "混沌饂飩を手に入れる", check: (s) => (s.autoCounts["konton"] ?? 0) >= 1 },
+  { id: "souseishin1", emoji: "🌞", name: "饂飩創世神", desc: "饂飩創世神に到達する（最終設備）", check: (s) => (s.autoCounts["souseishin"] ?? 0) >= 1 },
   { id: "kaibyaku1", emoji: "🌅", name: "饂飩開闢", desc: "初めて世界を捏ね直す（プレステージ）", check: (s) => (s.prestigeCount ?? 0) >= 1 },
   { id: "kaibyaku5", emoji: "🌌", name: "五度の開闢", desc: "饂飩開闢を5回行う", check: (s) => (s.prestigeCount ?? 0) >= 5 },
   { id: "orbs100", emoji: "🔮", name: "開闢玉100個", desc: "開闢玉を累計100個集める（全こね×6）", check: (s) => (s.totalOrbs ?? 0) >= 100 },
