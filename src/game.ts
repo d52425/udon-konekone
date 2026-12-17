@@ -159,10 +159,13 @@ export function prestigeTitle(count: number): string | null {
  * Combo boost: every chained tap raises ALL kneading (tap + auto equipment).
  * ×1.40 at 10 combo, ×2 at 25, ×3 at 50, ×5 at 100, capped at ×10 (225).
  * The multiplier visibly ticks up +0.04 per tap so the chain always feels
- * like it is accelerating.
+ * like it is accelerating. 虹色うどん raises the cap to 375 (×16).
  */
-export function comboMultiplier(combo: number): number {
-  return 1 + Math.min(Math.max(combo, 0), 225) * 0.04;
+export const COMBO_CAP = 225;
+export const COMBO_CAP_RAINBOW = 375;
+
+export function comboMultiplier(combo: number, cap: number = COMBO_CAP): number {
+  return 1 + Math.min(Math.max(combo, 0), cap) * 0.04;
 }
 
 /** Crit chance also climbs with the combo: 7% base → 19% at 100 → 27% cap. */
@@ -224,6 +227,8 @@ export interface MenuItem {
   name: string;
   emoji: string;
   desc: string;
+  /** Special effect while this menu is being served (display text). */
+  effect?: string;
   price: number; // ¥ per bowl
   unlockCost: number; // 0 = available from the start
   broth: string; // bowl surface color
@@ -238,6 +243,20 @@ export const MENUS: MenuItem[] = [
   { id: "niku", name: "肉うどん", emoji: "🥩", desc: "甘辛く炊いた牛肉がどっさり。", price: 1_200, unlockCost: 3_000_000, broth: "#caa06a", topping: "#8a4b2a" },
   { id: "mentai", name: "明太クリームうどん", emoji: "🩷", desc: "明太ピンクのクリームソース。海の幸！", price: 1_800, unlockCost: 25_000_000, broth: "#f6c6cf", topping: "#e85d75" },
   { id: "tempura", name: "特上天ぷらうどん", emoji: "🍤", desc: "海老天がそびえ立つ看板メニュー。", price: 2_800, unlockCost: 200_000_000, broth: "#e8c98a", topping: "#e07b39" },
+  // --- 王道・ご当地系: ここから先は単価＋提供中だけ効く効果つき ---
+  { id: "sudachi", name: "すだちぶっかけ", emoji: "🟢", desc: "輪切りのすだちで丼を埋め尽くす徳島の爽快感。", effect: "コンボゲージの持続 +0.4秒。爽やかで手が止まらない。", price: 3_800, unlockCost: 1_200_000_000, broth: "#d9a85c", topping: "#7fb539" },
+  { id: "kitsune", name: "きつねうどん", emoji: "🦊", desc: "甘く炊いた大きなお揚げが一枚どーん。", effect: "自動設備のこね量 ×1.5。お揚げの甘さで弟子も捗る。", price: 5_000, unlockCost: 6_000_000_000, broth: "#e8c98a", topping: "#b96a2c" },
+  { id: "nikusuji", name: "肉すじコン", emoji: "🍢", desc: "とろとろ牛すじとこんにゃくの神戸の味。", effect: "コンボボーナス・コンボ清算 ×2。旨みで清算が太い。", price: 6_800, unlockCost: 30_000_000_000, broth: "#caa06a", topping: "#6b4a2f" },
+  { id: "tantan", name: "担々うどん", emoji: "🌶️", desc: "ラー油と肉味噌、痺れる辛さの一杯。", effect: "会心の倍率 +5。辛さで会心が重くなる。", price: 9_200, unlockCost: 120_000_000_000, broth: "#c94f30", topping: "#8a2f1d" },
+  { id: "truffle", name: "トリュフ釜玉", emoji: "🍄", desc: "卵黄に黒トリュフを削りかける贅沢釜玉。", effect: "タップのこね量 ×2。香りで手に力が入る。", price: 13_000, unlockCost: 500_000_000_000, broth: "#f2dfae", topping: "#3a2e28" },
+  { id: "kinpaku", name: "金箔うどん", emoji: "✨", desc: "金箔を一枚貼った、目にも眩しい一杯。", effect: "単価 ×1.5（表示価格に反映済み）。", price: 20_000, unlockCost: 2_000_000_000_000, broth: "#f0d492", topping: "#ffd34d" },
+  // --- めんたい系 ---
+  { id: "mentai_pink", name: "明太ピンクうどん", emoji: "💗", desc: "明太ピンクに染まった海の幸の象徴。丼までピンクに光る。", effect: "会心率 +8%。", price: 30_000, unlockCost: 9_000_000_000_000, broth: "#f9c9d8", topping: "#e85d75" },
+  // --- 宇宙・神話系 ---
+  { id: "niji", name: "虹色うどん", emoji: "🌈", desc: "七色に染まった麺が虹を描く。", effect: "コンボブースト上限 ×10 → ×16（375コンボまで伸びる）。", price: 45_000, unlockCost: 40_000_000_000_000, broth: "#e8dff5", topping: "#b388ff" },
+  { id: "ginga", name: "銀河ぶっかけ", emoji: "🌀", desc: "麺が渦巻き、星屑が出汁に瞬く銀河の一杯。", effect: "キラキラフィーバーの時間 7秒 → 12秒。", price: 70_000, unlockCost: 180_000_000_000_000, broth: "#2b2350", topping: "#aee9ff" },
+  { id: "blackhole", name: "ブラックホールうどん", emoji: "🕳️", desc: "客も金も吸い込む漆黒の渦。降着円盤が眩しい。", effect: "提供中に離席すると留守中効率 +50%・上限 +8時間。", price: 120_000, unlockCost: 850_000_000_000_000, broth: "#17122b", topping: "#ff9f43" },
+  { id: "kaibyaku_udon", name: "開闢うどん", emoji: "🌅", desc: "世界を捏ね直した者だけが辿り着く最終メニュー。", effect: "単価が開闢回数で伸びる：×(1＋開闢回数)。", price: 200_000, unlockCost: 4_000_000_000_000_000, broth: "#fff0c9", topping: "#ffb703" },
 ];
 
 export function currentMenu(state: GameState): MenuItem {
@@ -246,6 +265,71 @@ export function currentMenu(state: GameState): MenuItem {
   const [first] = MENUS;
   if (!first) throw new Error("MENUS is empty");
   return first;
+}
+
+// ---------------------------------------------------------------------------
+// Menu effects: each effect applies only while that menu is being served,
+// so choosing a menu is a build decision, not just a price ladder.
+// ---------------------------------------------------------------------------
+
+/** Price multiplier a menu carries by itself (金箔 ×1.5、開闢うどんは
+ *  開闢回数で伸びる), on top of the 老舗の格 blessing. */
+export function menuSelfPriceMultiplier(menu: MenuItem, state: GameState): number {
+  if (menu.id === "kinpaku") return 1.5;
+  if (menu.id === "kaibyaku_udon") return 1 + (state.prestigeCount ?? 0);
+  return 1;
+}
+
+/** Effective ¥ per bowl for a menu (defaults to the one being served). */
+export function menuPriceOf(state: GameState, menu: MenuItem = currentMenu(state)): number {
+  return menu.price * priceMultiplier(state) * menuSelfPriceMultiplier(menu, state);
+}
+
+/** Combo cap while serving: 虹色うどん stretches it to 375 (×16). */
+export function comboCapOf(state: GameState): number {
+  return currentMenu(state).id === "niji" ? COMBO_CAP_RAINBOW : COMBO_CAP;
+}
+
+/** すだちぶっかけ: combo gauge lasts longer. */
+export function comboWindowBonusMsOf(state: GameState): number {
+  return currentMenu(state).id === "sudachi" ? 400 : 0;
+}
+
+/** きつねうどん: auto equipment kneads harder. */
+export function autoMenuMultiplier(state: GameState): number {
+  return currentMenu(state).id === "kitsune" ? 1.5 : 1;
+}
+
+/** 肉すじコン: combo milestone / settlement payouts double. */
+export function comboBonusMultiplier(state: GameState): number {
+  return currentMenu(state).id === "nikusuji" ? 2 : 1;
+}
+
+/** 担々うどん: crits hit heavier. */
+export function critMultiplierBonusOf(state: GameState): number {
+  return currentMenu(state).id === "tantan" ? 5 : 0;
+}
+
+/** トリュフ釜玉: taps knead double. */
+export function tapMenuMultiplier(state: GameState): number {
+  return currentMenu(state).id === "truffle" ? 2 : 1;
+}
+
+/** 明太ピンクうどん: crit chance up. */
+export function critChanceBonusOf(state: GameState): number {
+  return currentMenu(state).id === "mentai_pink" ? 0.08 : 0;
+}
+
+/** 銀河ぶっかけ: fever lasts 5 seconds longer. */
+export function feverBonusMsOf(state: GameState): number {
+  return currentMenu(state).id === "ginga" ? 5000 : 0;
+}
+
+/** ブラックホールうどん: while serving it, absence still earns. */
+export function offlineMenuBoostOf(state: GameState): { rateBonus: number; capBonusSec: number } {
+  return currentMenu(state).id === "blackhole"
+    ? { rateBonus: 0.5, capBonusSec: 8 * 3600 }
+    : { rateBonus: 0, capBonusSec: 0 };
 }
 
 export interface Title {
@@ -305,6 +389,11 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "kaibyaku5", emoji: "🌌", name: "五度の開闢", desc: "饂飩開闢を5回行う", check: (s) => (s.prestigeCount ?? 0) >= 5 },
   { id: "orbs100", emoji: "🔮", name: "開闢玉100個", desc: "開闢玉を累計100個集める（全こね×6）", check: (s) => (s.totalOrbs ?? 0) >= 100 },
   { id: "orbs1000", emoji: "👑", name: "開闢玉1000個", desc: "開闢玉を累計1,000個集める（全こね×51）", check: (s) => (s.totalOrbs ?? 0) >= 1_000 },
+  { id: "mentaiPink", emoji: "💗", name: "明太ピンク", desc: "明太ピンクうどんを解放する（会心率+8%）", check: (s) => s.unlockedMenus.includes("mentai_pink") },
+  { id: "nijiMenu", emoji: "🌈", name: "虹を捏ねる", desc: "虹色うどんを解放する（コンボ上限×16）", check: (s) => s.unlockedMenus.includes("niji") },
+  { id: "gingaMenu", emoji: "🌀", name: "銀河をぶっかける", desc: "銀河ぶっかけを解放する（フィーバー12秒）", check: (s) => s.unlockedMenus.includes("ginga") },
+  { id: "blackholeMenu", emoji: "🕳️", name: "事象の地平線", desc: "ブラックホールうどんを解放する", check: (s) => s.unlockedMenus.includes("blackhole") },
+  { id: "kaibyakuMenu", emoji: "🌅", name: "最終メニュー", desc: "開闢うどんを解放する", check: (s) => s.unlockedMenus.includes("kaibyaku_udon") },
 ];
 
 /** Japanese compact number: 12,345 / 1.23万 / 4.56億 / 7.89兆 …

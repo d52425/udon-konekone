@@ -21,25 +21,34 @@ PRESTIGE_BASE_YEN,
 PRESTIGE_UPGRADES,
 TITLES,
 autoCost,
+autoMenuMultiplier,
 autoMultiplier,
 autoPerSec,
 clickPower,
 clickUpgradeCost,
+comboBonusMultiplier,
+comboCapOf,
 comboCritChance,
 comboMultiplier,
+comboWindowBonusMsOf,
+critChanceBonusOf,
+critMultiplierBonusOf,
 currentMenu,
 currentTitle,
 fmt,
 fmtPower,
+feverBonusMsOf,
 fmtYen,
 freshState,
 hasBlessing,
+menuPriceOf,
 normalizeState,
+offlineMenuBoostOf,
 prestigeGain,
 prestigeMultiplier,
 prestigeTitle,
 prestigeYenFor,
-priceMultiplier,
+tapMenuMultiplier,
 tapMultiplier,
 type GameState,
 type MenuItem,
@@ -149,12 +158,15 @@ function feverMultiplierOf(state: GameState): number {
 
 /** Crit multiplier, raised by the 会心の極意 blessing. */
 function critMultiplierOf(state: GameState): number {
-  return hasBlessing(state, "memory_crit") ? 15 : CRIT_MULTIPLIER;
+  return (hasBlessing(state, "memory_crit") ? 15 : CRIT_MULTIPLIER) + critMultiplierBonusOf(state);
 }
 
 /** Crit chance for a chain, raised by the 会心の極意 blessing. */
 function critChanceOf(state: GameState, combo: number): number {
-  return Math.min(comboCritChance(combo) + (hasBlessing(state, "memory_crit") ? 0.1 : 0), 0.5);
+  return Math.min(
+    comboCritChance(combo) + (hasBlessing(state, "memory_crit") ? 0.1 : 0) + critChanceBonusOf(state),
+    0.5,
+  );
 }
 
 const SPARKLE_GLYPHS = ["✦", "✧", "★", "✶", "✴"];
@@ -197,7 +209,7 @@ function applyKnead(state: GameState, amount: number): { next: GameState; bowls:
   const menu = currentMenu(state);
   const progress = state.kneadProgress + amount;
   const bowls = Math.floor(progress / KNEAD_PER_BALL);
-  const earned = bowls * menu.price * priceMultiplier(state);
+  const earned = bowls * menuPriceOf(state, menu);
   return {
     bowls,
     earned,
@@ -226,6 +238,7 @@ export function App() {
   const [combo, setCombo] = useState(0);
   const [comboLeftMs, setComboLeftMs] = useState(0);
   const [feverEndsAt, setFeverEndsAt] = useState(0);
+  const [feverDurationMs, setFeverDurationMs] = useState(FEVER_MS);
   const [feverLeftMs, setFeverLeftMs] = useState(0);
   const [feverBannerKey, setFeverBannerKey] = useState(0);
   const [raysKey, setRaysKey] = useState(0);
@@ -323,12 +336,14 @@ export function App() {
     let initial = state ? normalizeState(state as GameState) : freshState();
     if (state && updatedAt) {
       const elapsedSec = (Date.now() - new Date(updatedAt).getTime()) / 1000;
-      const rate = autoPerSec(initial) * autoMultiplier(initial);
+      const rate = autoPerSec(initial) * autoMultiplier(initial) * autoMenuMultiplier(initial);
       if (elapsedSec > 60 && rate > 0) {
         const dreamKnead = hasBlessing(initial, "memory_offline");
+        // ブラックホールうどん提供中の離席は、客も金も吸い込まれ続ける。
+        const bh = offlineMenuBoostOf(initial);
         const effective =
-          Math.min(elapsedSec, dreamKnead ? 24 * 3600 : OFFLINE_CAP_SEC) *
-          (dreamKnead ? 1 : OFFLINE_RATE);
+          Math.min(elapsedSec, (dreamKnead ? 24 * 3600 : OFFLINE_CAP_SEC) + bh.capBonusSec) *
+          ((dreamKnead ? 1 : OFFLINE_RATE) + bh.rateBonus);
         const { next, bowls, earned } = applyKnead(initial, rate * effective);
         initial = next;
         if (bowls >= 1) {
@@ -355,12 +370,12 @@ export function App() {
       last = now;
       const current = gameRef.current;
       if (!current) return;
-      const rate = autoPerSec(current) * autoMultiplier(current);
+      const rate = autoPerSec(current) * autoMultiplier(current) * autoMenuMultiplier(current);
       if (rate <= 0) return;
       // The combo boost drives the whole shop, not just your taps:
       // keep chaining and every machine kneads faster too.
       const boost =
-        comboMultiplier(chainRef.current) *
+        comboMultiplier(chainRef.current, comboCapOf(current)) *
         (Date.now() < feverEndsAtRef.current ? feverMultiplierOf(current) : 1);
       const { next, bowls, earned } = applyKnead(current, rate * boost * dt);
       setGame(next);
@@ -650,9 +665,11 @@ export function App() {
     // キラキラフィーバー starts every 50 combo and triples knead power.
     const feverStart = chain % FEVER_EVERY === 0;
     if (feverStart) {
-      const endsAt = Date.now() + FEVER_MS;
+      const durationMs = FEVER_MS + feverBonusMsOf(current);
+      const endsAt = Date.now() + durationMs;
       feverEndsAtRef.current = endsAt;
       setFeverEndsAt(endsAt);
+      setFeverDurationMs(durationMs);
       setFeverBannerKey((k) => k + 1);
       setRaysKey((k) => k + 1);
       sparkleRain(46, chain);
@@ -664,7 +681,8 @@ export function App() {
 
     const windowMs =
       (fever ? COMBO_WINDOW_FEVER_MS : COMBO_WINDOW_MS) +
-      (hasBlessing(current, "memory_combo") ? 600 : 0);
+      (hasBlessing(current, "memory_combo") ? 600 : 0) +
+      comboWindowBonusMsOf(current);
     comboWindowRef.current = windowMs;
     comboDeadlineRef.current = now + windowMs;
     setComboLeftMs(windowMs);
@@ -678,7 +696,8 @@ export function App() {
       if (chain >= 20) {
         const latest = gameRef.current;
         if (latest) {
-          const bonus = Math.floor(chain / 10) * currentMenu(latest).price * priceMultiplier(latest);
+          const bonus =
+            Math.floor(chain / 10) * menuPriceOf(latest) * comboBonusMultiplier(latest);
           setGame({
             ...latest,
             money: latest.money + bonus,
@@ -698,11 +717,12 @@ export function App() {
 
     // THE BOOST: combo multiplier scales every tap (and the auto shop),
     // crit chance climbs with it, fever stacks on top.
-    const boost = comboMultiplier(chain);
+    const boost = comboMultiplier(chain, comboCapOf(current));
     const crit = Math.random() < critChanceOf(current, chain);
     const power =
       clickPower(current) *
       tapMultiplier(current) *
+      tapMenuMultiplier(current) *
       boost *
       (crit ? critMultiplierOf(current) : 1) *
       (fever ? feverMultiplierOf(current) : 1);
@@ -721,7 +741,8 @@ export function App() {
     const milestoneText = COMBO_MILESTONES[chain];
     if (milestoneText) {
       // Milestone payout: instant sales bonus, bigger the longer the chain.
-      const bonus = Math.floor(chain / 10) * currentMenu(current).price * priceMultiplier(current);
+      const bonus =
+        Math.floor(chain / 10) * menuPriceOf(current) * comboBonusMultiplier(current);
       next = {
         ...next,
         money: next.money + bonus,
@@ -939,7 +960,11 @@ export function App() {
       unlockedMenus: [...current.unlockedMenus, menu.id],
       currentMenu: menu.id,
     });
-    addToast(menu.emoji, `${menu.name} 解放！`, `1杯 ${fmtYen(menu.price)} で提供開始`);
+    addToast(
+      menu.emoji,
+      `${menu.name} 解放！`,
+      `1杯 ${fmtYen(menuPriceOf(current, menu))} で提供開始${menu.effect ? `。効果：${menu.effect}` : ""}`,
+    );
     playTone(990, 0.3, "triangle", 0.1);
   }
 
@@ -1169,11 +1194,11 @@ export function App() {
   }
 
   const menu = currentMenu(game);
-  const perSec = autoPerSec(game) * autoMultiplier(game);
-  const power = clickPower(game) * tapMultiplier(game);
+  const perSec = autoPerSec(game) * autoMultiplier(game) * autoMenuMultiplier(game);
+  const power = clickPower(game) * tapMultiplier(game) * tapMenuMultiplier(game);
   const feverMult = feverMultiplierOf(game);
   const critMult = critMultiplierOf(game);
-  const menuPrice = menu.price * priceMultiplier(game);
+  const menuPrice = menuPriceOf(game, menu);
   const gainOrbs = prestigeGain(game.runEarned ?? 0);
   const nextOrbYen = prestigeYenFor(gainOrbs + 1);
   const toNextOrb = Math.max(0, nextOrbYen - (game.runEarned ?? 0));
@@ -1188,7 +1213,7 @@ export function App() {
   const progressPct = Math.min(100, (game.kneadProgress / KNEAD_PER_BALL) * 100);
   const feverActive = feverLeftMs > 0;
   // Live combo boost: applies to taps AND auto equipment while chained.
-  const boost = comboMultiplier(combo);
+  const boost = comboMultiplier(combo, comboCapOf(game));
   const totalBoost = boost * (feverActive ? feverMult : 1);
   const effectivePerSec = perSec * totalBoost;
   const yenPerSec = (effectivePerSec / KNEAD_PER_BALL) * menuPrice;
@@ -1575,7 +1600,7 @@ export function App() {
                   ✨キラキラフィーバー✨
                 </span>
                 <span className="mt-1 block text-lg font-black text-[var(--accent)]" style={{ textShadow: "1px 1px 0 var(--surface), -1px -1px 0 var(--surface)" }}>
-                  ブーストに重ねて さらに×{feverMult}！！
+                  ブーストに重ねて さらに×{feverMult}！！{feverDurationMs > FEVER_MS ? `（銀河ぶっかけで${feverDurationMs / 1000}秒！）` : ""}
                 </span>
               </div>
             )}
@@ -1602,7 +1627,7 @@ export function App() {
                 <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/15">
                   <div
                     className="rainbow-bar h-full rounded-full"
-                    style={{ width: `${Math.min(100, (feverLeftMs / FEVER_MS) * 100)}%` }}
+                    style={{ width: `${Math.min(100, (feverLeftMs / feverDurationMs) * 100)}%` }}
                   />
                 </div>
               </div>
@@ -1731,13 +1756,17 @@ export function App() {
             <p className="mt-2 text-xs font-bold text-[var(--dim)]">
               {KNEAD_PER_BALL}こねで1玉完成 → 茹でて{menu.name}として提供、{fmtYen(menuPrice)}の売上！
               連打でコンボが伸びるほど<span className="rainbow-text font-black">こね量がブースト</span>
-              （10コンボで×1.4、25で×2、50で×3、100で×5、最大×10）。タップだけじゃなく自動設備も全部加速！
+              （10コンボで×1.4、25で×2、50で×3、100で×5、最大×{(1 + comboCapOf(game) * 0.04).toFixed(0)}
+              {menu.id === "niji" ? "＝虹色うどんの効果！" : ""}）。タップだけじゃなく自動設備も全部加速！
               会心率も上がる。ただしゲージが切れるとブースト消滅…20コンボ以上なら
               <span className="text-[var(--green)]">コンボ清算ボーナス</span>がもらえる。
               {FEVER_EVERY}コンボごとに<span className="rainbow-text font-black">✨キラキラフィーバー（さらに×{feverMult}）</span>突入！
               生地は物理演算：押す・こする・両手で挟む・弾き飛ばす、全部できます。
               設備を極めると🗺️<span className="rainbow-text font-black">うどん大陸</span>→🪐<span className="rainbow-text font-black">うどんの星</span>→🌌<span className="rainbow-text font-black">うどん宇宙</span>
               へ規模が跳ね上がり、捏ね場の景色そのものが変わります。
+              メニューは単価だけでなく効果つき：すだちでコンボ持続、きつねで設備加速、明太ピンクで会心率アップ、
+              虹色でブースト上限×16、銀河ぶっかけでフィーバー延長、ブラックホールで留守中も吸い込み、
+              最終メニュー🌅開闢うどんは開闢回数で単価が伸びる。
               そして売上{fmtYen(PRESTIGE_BASE_YEN)}を超えたら<span className="rainbow-text font-black">🌅饂飩開闢</span>：
               世界をリセットして開闢玉🔮を授かり、全こね量が永久に加速する転生が待っています。
             </p>
@@ -1841,7 +1870,10 @@ export function App() {
 
           {tab === "menu" && (
             <div className="mt-3 space-y-2">
-              <h2 className="font-black">提供メニュー（単価アップ）</h2>
+              <h2 className="font-black">提供メニュー（単価・効果アップ）</h2>
+              <p className="text-xs font-bold text-[var(--dim)]">
+                効果はそのメニューを提供している間だけ効きます。単価だけでなく、自分の捏ね方に合う一杯を選ぼう。
+              </p>
               {MENUS.map((m) => {
                 const unlocked = game.unlockedMenus.includes(m.id);
                 const isCurrent = game.currentMenu === m.id;
@@ -1858,9 +1890,12 @@ export function App() {
                     <div className="min-w-0 flex-1">
                       <p className="font-black">
                         {m.name}{" "}
-                        <span className="tabular-nums text-[var(--green)]">{fmtYen(m.price * priceMultiplier(game))}/杯</span>
+                        <span className="tabular-nums text-[var(--green)]">{fmtYen(menuPriceOf(game, m))}/杯</span>
                       </p>
                       <p className="text-xs font-bold text-[var(--dim)]">{m.desc}</p>
+                      {m.effect && (
+                        <p className="text-xs font-black text-[var(--pink)]">✦効果：{m.effect}</p>
+                      )}
                     </div>
                     {isCurrent ? (
                       <span className="shrink-0 rounded-full bg-[var(--pink)] px-3 py-1.5 text-sm font-black text-white">
@@ -2029,7 +2064,7 @@ export function App() {
                   <div className="flex justify-between"><dt className="text-[var(--dim)]">累計売上</dt><dd>{fmtYen(game.totalEarned)}</dd></div>
                   <div className="flex justify-between"><dt className="text-[var(--dim)]">タップ数</dt><dd>{fmt(game.totalClicks)}回</dd></div>
                   <div className="flex justify-between"><dt className="text-[var(--dim)]">総こね量</dt><dd>{fmt(game.totalKnead)}</dd></div>
-                  <div className="flex justify-between"><dt className="text-[var(--dim)]">最高コンボ</dt><dd>🔥{fmt(game.bestCombo ?? 0)} COMBO（×{comboMultiplier(game.bestCombo ?? 0).toFixed(1)}）</dd></div>
+                  <div className="flex justify-between"><dt className="text-[var(--dim)]">最高コンボ</dt><dd>🔥{fmt(game.bestCombo ?? 0)} COMBO（×{comboMultiplier(game.bestCombo ?? 0, comboCapOf(game)).toFixed(1)}）</dd></div>
                   <div className="flex justify-between"><dt className="text-[var(--dim)]">饂飩開闢</dt><dd>🌅{fmt(game.prestigeCount ?? 0)}回</dd></div>
                   <div className="flex justify-between"><dt className="text-[var(--dim)]">開闢玉（累計）</dt><dd>🔮{fmt(game.totalOrbs ?? 0)}個 ×{prestigeMultiplier(game).toFixed(2)}</dd></div>
                 </dl>
@@ -2408,18 +2443,27 @@ function BowlSvg({ menu }: { menu: MenuItem }) {
     { w: 7, color: "#fff6df", dy: 0 },
     { w: 2.4, color: "rgba(255,255,255,0.85)", dy: -2 },
   ];
+  const rainbowNoodles = menu.id === "niji";
+  const rainbowPalette = ["#ff5964", "#ffb703", "#ffe93d", "#6ee86e", "#4cc9f0", "#b388ff", "#ff7ac8"];
   const strands = (paths: string[], scale = 1) =>
-    strandPasses.map((pass) => (
+    strandPasses.map((pass, passIdx) => (
       <g
         key={pass.color}
         transform={`translate(0 ${pass.dy})`}
         fill="none"
-        stroke={pass.color}
         strokeWidth={pass.w * scale}
         strokeLinecap="round"
       >
-        {paths.map((d) => (
-          <path key={d} d={d} />
+        {paths.map((d, i) => (
+          <path
+            key={d}
+            d={d}
+            stroke={
+              rainbowNoodles && passIdx === 1
+                ? (rainbowPalette[(i + (scale < 1 ? 3 : 0)) % rainbowPalette.length] ?? pass.color)
+                : pass.color
+            }
+          />
         ))}
       </g>
     ));
@@ -2462,7 +2506,7 @@ function BowlSvg({ menu }: { menu: MenuItem }) {
         return (
           <g>
             <ellipse cx="130" cy="69" rx="19" ry="10" fill="#f6a8bb" stroke="#e85d75" strokeWidth="2.5" />
-            {[[120, 66], [131, 63], [140, 70], [126, 73]].map(([x, y]) => (
+            {[[120, 66], [131, 63], [140, 70], [126, 73]].map(([x = 0, y = 0]) => (
               <circle key={`${x}-${y}`} cx={x} cy={y} r="2.2" fill="#e85d75" />
             ))}
           </g>
@@ -2479,6 +2523,139 @@ function BowlSvg({ menu }: { menu: MenuItem }) {
             <circle cx="63" cy="34" r="5" fill="#f2b06e" />
           </g>
         );
+      case "sudachi":
+        // すだち輪切りで丼を埋める
+        return (
+          <g>
+            {[[52, 66], [84, 76], [118, 64], [140, 78]].map(([x = 0, y = 0]) => (
+              <g key={`${x}-${y}`}>
+                <circle cx={x} cy={y} r="11" fill="#5a9e4b" stroke="#3f7a33" strokeWidth="2" />
+                <circle cx={x} cy={y} r="8.5" fill="#eaf6c8" />
+                <path d={`M${x} ${y - 8} V${y + 8} M${x - 8} ${y} H${x + 8} M${x - 6} ${y - 6} L${x + 6} ${y + 6} M${x + 6} ${y - 6} L${x - 6} ${y + 6}`} stroke="#b7d94e" strokeWidth="1.8" />
+              </g>
+            ))}
+          </g>
+        );
+      case "kitsune":
+        // 大きなお揚げ一枚
+        return (
+          <g>
+            <rect x="34" y="50" width="72" height="34" rx="10" transform="rotate(-6 70 67)" fill="#c97b2e" stroke="#9c5a1c" strokeWidth="2.5" />
+            <path d="M44 60 Q70 54 96 60 M46 72 Q70 66 94 72" fill="none" stroke="#e8a54e" strokeWidth="3.5" strokeLinecap="round" />
+            <circle cx="58" cy="65" r="2.4" fill="#9c5a1c" opacity="0.7" />
+            <circle cx="80" cy="60" r="2" fill="#9c5a1c" opacity="0.7" />
+            <circle cx="72" cy="76" r="2.2" fill="#9c5a1c" opacity="0.7" />
+          </g>
+        );
+      case "nikusuji":
+        // 牛すじ＋こんにゃく
+        return (
+          <g>
+            <ellipse cx="118" cy="64" rx="17" ry="9" transform="rotate(-14 118 64)" fill="#d9b48a" stroke="#a97c4f" strokeWidth="2" />
+            <ellipse cx="136" cy="78" rx="14" ry="8" transform="rotate(12 136 78)" fill="#c9a173" stroke="#a97c4f" strokeWidth="2" />
+            <rect x="42" y="60" width="18" height="14" rx="4" transform="rotate(-10 51 67)" fill="#8d8578" />
+            <rect x="62" y="72" width="16" height="13" rx="4" transform="rotate(14 70 78)" fill="#7a7264" />
+            {[[48, 65], [55, 70], [68, 76], [73, 81]].map(([x = 0, y = 0]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" fill="#4c463c" />
+            ))}
+          </g>
+        );
+      case "tantan":
+        // 肉味噌＋ラー油＋青梗菜
+        return (
+          <g>
+            <ellipse cx="122" cy="68" rx="20" ry="10" fill="#7c3f16" />
+            {[[112, 64], [124, 61], [134, 68], [118, 72]].map(([x = 0, y = 0]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="3" fill="#96501f" />
+            ))}
+            {[[58, 62], [76, 80], [96, 60], [146, 80]].map(([x = 0, y = 0]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="4.5" fill="#e0342b" opacity="0.85" />
+            ))}
+            <path d="M40 78 Q34 60 48 54 Q56 66 50 80 Q44 84 40 78 Z" fill="#5a9e4b" stroke="#3f7a33" strokeWidth="2" />
+          </g>
+        );
+      case "truffle":
+        // 卵黄＋黒トリュフの削り節
+        return (
+          <g>
+            <ellipse cx="122" cy="76" rx="20" ry="8" fill="#ffffff" opacity="0.92" />
+            <circle cx="122" cy="70" r="12" fill="#f59e0b" stroke="#d97706" strokeWidth="2.5" />
+            <circle cx="117" cy="65" r="3.5" fill="#ffffff" opacity="0.85" />
+            {[[52, 62, -18], [72, 74, 12], [92, 60, -8], [142, 62, 20], [62, 82, 6]].map(([x = 0, y = 0, r = 0]) => (
+              <ellipse key={`${x}-${y}`} cx={x} cy={y} rx="8" ry="4.5" transform={`rotate(${r} ${x} ${y})`} fill="#3a2e28" stroke="#241c17" strokeWidth="1.5" />
+            ))}
+          </g>
+        );
+      case "kinpaku":
+        // 金箔一枚＋きらめき
+        return (
+          <g>
+            <polygon points="58,52 104,46 116,68 84,80 54,72" fill="#ffd34d" stroke="#d9a441" strokeWidth="2" strokeLinejoin="round" opacity="0.96" />
+            <polygon points="70,56 96,52 102,64 82,72 66,66" fill="#ffe93d" opacity="0.9" />
+            {[[44, 54], [128, 56], [140, 76], [96, 86]].map(([x = 0, y = 0]) => (
+              <path key={`${x}-${y}`} d={`M${x} ${y - 7} L${x + 2} ${y - 2} L${x + 7} ${y} L${x + 2} ${y + 2} L${x} ${y + 7} L${x - 2} ${y + 2} L${x - 7} ${y} L${x - 2} ${y - 2} Z`} fill="#ffb703" />
+            ))}
+          </g>
+        );
+      case "mentai_pink":
+        // 明太子の山＋ピンクのきらめき（丼自体もピンクに光る）
+        return (
+          <g>
+            <ellipse cx="124" cy="68" rx="22" ry="11" fill="#f6a8bb" stroke="#e85d75" strokeWidth="2.5" />
+            {[[112, 65], [124, 61], [136, 67], [118, 72], [130, 73]].map(([x = 0, y = 0]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="2.4" fill="#e85d75" />
+            ))}
+            {[[46, 56], [66, 84], [150, 58]].map(([x = 0, y = 0]) => (
+              <path key={`${x}-${y}`} d={`M${x} ${y - 8} L${x + 2.4} ${y - 2.4} L${x + 8} ${y} L${x + 2.4} ${y + 2.4} L${x} ${y + 8} L${x - 2.4} ${y + 2.4} L${x - 8} ${y} L${x - 2.4} ${y - 2.4} Z`} fill="#ff7ac8" />
+            ))}
+          </g>
+        );
+      case "niji":
+        // 虹色の麺（strands側で着色）＋星屑
+        return (
+          <g>
+            {[[40, 52, "#ff5964"], [140, 50, "#4cc9f0"], [152, 74, "#ffb703"], [30, 76, "#b388ff"]].map(([x, y, c]) => (
+              <path key={`${x}-${y}`} d={`M${x} ${Number(y) - 8} L${Number(x) + 2.4} ${Number(y) - 2.4} L${Number(x) + 8} ${y} L${Number(x) + 2.4} ${Number(y) + 2.4} L${x} ${Number(y) + 8} L${Number(x) - 2.4} ${Number(y) + 2.4} L${Number(x) - 8} ${y} L${Number(x) - 2.4} ${Number(y) - 2.4} Z`} fill={String(c)} />
+            ))}
+          </g>
+        );
+      case "ginga":
+        // 麺の渦巻き＋星屑
+        return (
+          <g>
+            <path d="M90 72 m-34 0 a34 12 0 1 1 68 0 a26 9 0 1 1 -52 0 a17 6 0 1 1 34 0 a9 3.5 0 1 1 -18 0" fill="none" stroke="#aee9ff" strokeWidth="4" strokeLinecap="round" opacity="0.9" />
+            {[[44, 60], [66, 82], [118, 58], [142, 74], [90, 64]].map(([x = 0, y = 0]) => (
+              <path key={`${x}-${y}`} d={`M${x} ${y - 6} L${x + 1.8} ${y - 1.8} L${x + 6} ${y} L${x + 1.8} ${y + 1.8} L${x} ${y + 6} L${x - 1.8} ${y + 1.8} L${x - 6} ${y} L${x - 1.8} ${y - 1.8} Z`} fill="#ffffff" />
+            ))}
+          </g>
+        );
+      case "blackhole":
+        // 漆黒の中心＋降着円盤
+        return (
+          <g>
+            <ellipse cx="90" cy="72" rx="46" ry="14" fill="none" stroke="#ff9f43" strokeWidth="6" opacity="0.9" />
+            <ellipse cx="90" cy="72" rx="36" ry="10.5" fill="none" stroke="#ffd34d" strokeWidth="4" opacity="0.95" />
+            <ellipse cx="90" cy="72" rx="24" ry="9" fill="#000000" stroke="#ff7ac8" strokeWidth="2" />
+            {[[40, 58], [146, 62], [128, 84]].map(([x = 0, y = 0]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="2.4" fill="#ffffff" />
+            ))}
+          </g>
+        );
+      case "kaibyaku_udon":
+        // 開闢玉が浮かび、光が放射する
+        return (
+          <g>
+            {[-50, -25, 0, 25, 50].map((deg) => (
+              <line key={deg} x1="90" y1="34" x2={90 + Math.sin((deg * Math.PI) / 180) * 52} y2={34 - Math.cos((deg * Math.PI) / 180) * 30} stroke="#ffd34d" strokeWidth="3.5" strokeLinecap="round" opacity="0.75" />
+            ))}
+            <circle cx="90" cy="36" r="15" fill="#b388ff" stroke="#ff7ac8" strokeWidth="2.5" />
+            <circle cx="84" cy="30" r="4.5" fill="#ffffff" opacity="0.9" />
+            <path d="M78 42 Q90 34 102 42" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.85" />
+            {[[44, 62], [140, 60], [122, 84]].map(([x = 0, y = 0]) => (
+              <path key={`${x}-${y}`} d={`M${x} ${y - 7} L${x + 2} ${y - 2} L${x + 7} ${y} L${x + 2} ${y + 2} L${x} ${y + 7} L${x - 2} ${y + 2} L${x - 7} ${y} L${x - 2} ${y - 2} Z`} fill="#ffb703" />
+            ))}
+          </g>
+        );
       default:
         // かけうどん: kamaboko slice.
         return (
@@ -2490,15 +2667,44 @@ function BowlSvg({ menu }: { menu: MenuItem }) {
     }
   })();
 
+  const bowlBody =
+    menu.id === "mentai_pink" ? "#e85d75"
+    : menu.id === "ginga" ? "#2b2350"
+    : menu.id === "blackhole" ? "#17122b"
+    : menu.id === "kaibyaku_udon" ? "#8a5a1e"
+    : menu.id === "kinpaku" ? "#8a6d1f"
+    : "#33526b";
+  const bowlBand =
+    menu.id === "mentai_pink" ? "#f07d92"
+    : menu.id === "ginga" ? "#443a7d"
+    : menu.id === "blackhole" ? "#2b2350"
+    : menu.id === "kaibyaku_udon" ? "#c98a2e"
+    : menu.id === "kinpaku" ? "#b8912e"
+    : menu.id === "niji" ? "#b388ff"
+    : "#40688a";
+  const bowlGlow =
+    menu.id === "mentai_pink" ? "drop-shadow(0 0 14px rgba(255,122,200,0.95))"
+    : menu.id === "kaibyaku_udon" ? "drop-shadow(0 0 14px rgba(255,183,3,0.9))"
+    : menu.id === "blackhole" ? "drop-shadow(0 0 14px rgba(255,159,67,0.85))"
+    : menu.id === "ginga" ? "drop-shadow(0 0 12px rgba(174,233,255,0.85))"
+    : menu.id === "niji" ? "drop-shadow(0 0 12px rgba(179,136,255,0.8))"
+    : undefined;
+  const cosmic = menu.id === "ginga" || menu.id === "blackhole" || menu.id === "kaibyaku_udon";
+
   return (
-    <svg viewBox="0 0 180 142" className="w-full drop-shadow-lg" aria-hidden="true">
+    <svg
+      viewBox="0 0 180 142"
+      className="w-full drop-shadow-lg"
+      style={bowlGlow ? { filter: bowlGlow } : undefined}
+      aria-hidden="true"
+    >
       {/* steam */}
       {[58, 90, 122].map((x, i) => (
         <path
           key={x}
           d={`M${x} 36 q-7 -10 0 -18 q7 -8 0 -16`}
           fill="none"
-          stroke="#8fb0bf"
+          stroke={menu.id === "mentai_pink" ? "#f6a8bb" : cosmic ? "#aee9ff" : "#8fb0bf"}
           strokeWidth="5"
           strokeLinecap="round"
           opacity="0.75"
@@ -2509,20 +2715,20 @@ function BowlSvg({ menu }: { menu: MenuItem }) {
       {/* back chopstick, behind the lifted noodles */}
       <line x1="146" y1="12" x2="108" y2="60" stroke="#6f421d" strokeWidth="6" strokeLinecap="round" />
       {/* bowl body */}
-      <path d="M14 72 H166 Q160 120 118 130 H62 Q20 120 14 72 Z" fill="#33526b" />
-      <path d="M14 72 H166 Q164 84 160 92 H20 Q16 84 14 72 Z" fill="#40688a" />
+      <path d="M14 72 H166 Q160 120 118 130 H62 Q20 120 14 72 Z" fill={bowlBody} />
+      <path d="M14 72 H166 Q164 84 160 92 H20 Q16 84 14 72 Z" fill={bowlBand} />
       <path d="M30 106 Q90 118 150 106" fill="none" stroke="#f7efe2" strokeWidth="4" strokeLinecap="round" opacity="0.85" />
       {[62, 90, 118].map((x) => (
         <circle key={x} cx={x} cy={x === 90 ? 119 : 116} r="3" fill="#f7efe2" opacity="0.8" />
       ))}
-      <rect x="64" y="130" width="52" height="8" rx="3" fill="#2a4359" />
+      <rect x="64" y="130" width="52" height="8" rx="3" fill={bowlBody} />
       {/* rim and broth */}
       <ellipse cx="90" cy="72" rx="76" ry="19" fill="#f7efe2" stroke="#2a4359" strokeWidth="3" />
       <ellipse cx="90" cy="72" rx="68" ry="15" fill={menu.broth} />
       {/* thick noodle mound */}
       {strands(moundPaths)}
-      {/* negi rings */}
-      {[[70, 84], [104, 86], [142, 78]].map(([x, y]) => (
+      {/* negi rings (earthly menus only) */}
+      {!cosmic && menu.id !== "niji" && [[70, 84], [104, 86], [142, 78]].map(([x = 0, y = 0]) => (
         <g key={`${x}-${y}`}>
           <circle cx={x} cy={y} r="5" fill="#5a9e4b" />
           <circle cx={x} cy={y} r="2.3" fill="#eaf6d8" />
