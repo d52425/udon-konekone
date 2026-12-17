@@ -229,7 +229,7 @@ export function App() {
   const saveQuery = useQuery({ queryKey: ["save"], queryFn: () => api.getSave({}) });
   const [game, setGame] = useState<GameState | null>(null);
   const [tab, setTab] = useState<"upgrades" | "menu" | "achievements" | "kaibyaku">("upgrades");
-  const [buyQty, setBuyQty] = useState<1 | 10 | 100>(1);
+  const [buyQty, setBuyQty] = useState<1 | 10 | 100 | 1000>(1);
   const [popups, setPopups] = useState<Popup[]>([]);
   const [particles, setParticles] = useState<Particle[]>([]);
   const [rings, setRings] = useState<Ring[]>([]);
@@ -916,6 +916,30 @@ export function App() {
       autoCounts: { ...current.autoCounts, [id]: owned + buyQty },
     });
     playTone(660, 0.15, "triangle", 0.08);
+    // ×1000まとめ買い: a thousand at once gets the full celebration —
+    // banner, flash, rays, screen shake and two staggered waves of
+    // sparkles/coins (each wave stays inside the particle caps).
+    if (buyQty === 1000) {
+      addToast(
+        "🌈",
+        `${upgrade.name} ×1000 購入！！！`,
+        `合計×${(owned + 1000).toLocaleString("ja-JP")}、+${fmt(upgrade.perSec * autoMultiplier(current) * 1000)}こね/秒アップ！！`,
+      );
+      setMilestone({ key: idRef.current++, text: "🌈×1000 購入！！🌈" });
+      setCritFlashKey((k) => k + 1);
+      setRaysKey((k) => k + 1);
+      setShake("lg");
+      sparkleRain(60, 200);
+      burstCoins(20);
+      window.setTimeout(() => {
+        sparkleRain(60, 200);
+        burstCoins(20);
+      }, 420);
+      doughRef.current?.hop(380);
+      playGlissando();
+      playSparkle(200, 8, 0.18);
+      vibrate([40, 50, 40, 50, 40, 50, 160]);
+    }
     // ×100まとめ買い: a hundred at once deserves a fanfare.
     if (buyQty === 100) {
       addToast(
@@ -1811,21 +1835,23 @@ export function App() {
 
           {tab === "upgrades" && (
             <div className="mt-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="font-black">自動で捏ねる設備</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="shrink-0 font-black">自動で捏ねる設備</h2>
                 <div className="flex overflow-hidden rounded-full border border-[var(--border)]" aria-label="購入個数">
-                  {([1, 10, 100] as const).map((q) => (
+                  {([1, 10, 100, 1000] as const).map((q) => (
                     <button
                       key={q}
                       type="button"
                       aria-pressed={buyQty === q}
                       aria-label={`${q}個ずつ買う`}
                       onClick={() => setBuyQty(q)}
-                      className={`px-2.5 py-1 text-sm font-black tabular-nums sm:px-3 ${
+                      className={`px-2 py-1 text-sm font-black tabular-nums sm:px-3 ${
                         buyQty === q
-                          ? q === 100
-                            ? "bg-[linear-gradient(92deg,#ff5964,#ffb703,#6ee86e,#4cc9f0,#b388ff)] text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.45)]"
-                            : "bg-[var(--accent)] text-[var(--on-accent)]"
+                          ? q === 1000
+                            ? "rainbow-bar text-white shadow-[inset_0_0_0_2px_rgba(255,255,255,0.65),0_0_14px_rgba(255,122,200,0.8)] [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]"
+                            : q === 100
+                              ? "bg-[linear-gradient(92deg,#ff5964,#ffb703,#6ee86e,#4cc9f0,#b388ff)] text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.45)]"
+                              : "bg-[var(--accent)] text-[var(--on-accent)]"
                           : "bg-[var(--surface)] text-[var(--dim)]"
                       }`}
                     >
@@ -1856,7 +1882,7 @@ export function App() {
                     emoji={u.emoji}
                     name={u.name}
                     desc={`${u.desc}（+${fmt(u.perSec * autoMultiplier(game))}こね/秒${owned > 0 ? `、合計+${fmt(u.perSec * autoMultiplier(game) * owned)}/秒` : ""}${buyQty > 1 ? `、×${buyQty}で+${fmt(u.perSec * autoMultiplier(game) * buyQty)}/秒` : ""}）`}
-                    badge={owned > 0 ? `×${owned}` : undefined}
+                    badge={owned > 0 ? `×${owned.toLocaleString("ja-JP")}` : undefined}
                     epic={u.id === "tairiku" || u.id === "hoshi" || u.id === "uchu"}
                     cost={cost}
                     affordable={game.money >= cost}
